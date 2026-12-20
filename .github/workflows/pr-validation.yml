@@ -1,0 +1,57 @@
+name: PR validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  source-checks:
+    name: Source checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/
+            *.py
+            package.json
+            package-lock.json
+      - name: Check workflow definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          echo 'self-hosted-runner: {labels: ["Linux", "X64", "portfolio-local", "self-hosted"]}' > "$RUNNER_TEMP/labels.yaml"
+          "$RUNNER_TEMP/actionlint" -config-file "$RUNNER_TEMP/labels.yaml" .github/workflows/*.y*ml
+      - name: Check Python syntax and dependency manifests
+        run: |
+          python3 -I - <<'PY'
+          import json
+          from pathlib import Path
+          sources = list(Path('.').rglob('*.py'))
+          if not sources:
+              raise SystemExit('No Python sources checked out')
+          for source in sources:
+              if source.is_symlink():
+                  raise SystemExit(f'Unexpected symlink: {source}')
+              compile(source.read_bytes(), str(source), 'exec')
+          print(f'Parsed {len(sources)} Python sources')
+
+          locks = list(Path('.').rglob('package-lock.json'))
+          if not locks:
+              raise SystemExit('Missing npm lockfile')
+          for lock in locks:
+              manifest = json.loads(lock.with_name('package.json').read_text())
+              root = json.loads(lock.read_text())['packages']['']
+              for key in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'):
+                  if root.get(key, {}) != manifest.get(key, {}):
+                      raise SystemExit(f'{lock}: {key} differs from package.json')
+          print(f'Checked {len(locks)} npm lockfiles')
+          PY
