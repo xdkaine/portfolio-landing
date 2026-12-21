@@ -10,5 +10,8 @@ absolute, and directory matches must not gain trailing separators. The actual
 Next helper and its internal-link lint rule are covered in
 `src/lib/nextLintRoots.test.ts`. Recheck that caller contract when upgrading Next.
 
-The root `.npmrc` packs local file dependencies (`install-links=true`) so this
-package survives Docker stages that copy only `node_modules`.
+The root package declares this directory as a workspace so Dependabot fetches
+its manifest even when the major-version ignore rule matches the local dependency.
+Keep the direct `file:` dependency and scoped override. The root `.npmrc` packs
+the `fast-glob` alias for Next, while npm links the workspace by its own name.
+Docker stages that copy `node_modules` also need the workspace directory.

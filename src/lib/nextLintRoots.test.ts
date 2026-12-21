@@ -71,6 +71,18 @@ test("Next internal-link rule still rejects internal anchors and permits externa
   });
 });
 
+test("Dependabot can fetch the local lint adapter as a workspace manifest", () => {
+  const root = JSON.parse(readFileSync("package.json", "utf8"));
+  const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+  const workspace = "tooling/next-root-glob";
+  const name = "@portfolio/next-root-glob";
+  assert.ok(root.workspaces.includes(workspace));
+  assert.deepEqual(lock.packages[""].workspaces, root.workspaces);
+  assert.equal(root.devDependencies[name], `file:${workspace}`);
+  assert.equal(lock.packages[workspace].name, name);
+  assert.equal(lock.packages["node_modules/fast-glob"].resolved, `file:${workspace}`);
+});
+
 test("lint adapter is packed for Docker and the unpatched glob implementation is absent", () => {
   const pluginRequire = createRequire(require.resolve("@next/eslint-plugin-next"));
   const adapterPath = pluginRequire.resolve("fast-glob/package.json");
