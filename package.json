@@ -2,6 +2,9 @@
   "name": "portfolio-landing",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "tooling/next-root-glob"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build && node scripts/sanitize-standalone.mjs",
