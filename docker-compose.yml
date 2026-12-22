@@ -94,7 +94,7 @@ services:
         condition: service_healthy
   # ─── Nginx Reverse Proxy ─────────────────────────────
   nginx:
-    image: nginx:1.31.1-alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -123,7 +123,7 @@ services:
 
   # ─── Cloudflare Tunnel (edge ingress) ───────────────
   cloudflared:
-    image: cloudflare/cloudflared:2026.5.2
+    image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     read_only: true
     cap_drop:
