@@ -34,14 +34,23 @@ test("app image runs directly without a docker entrypoint", () => {
   assert.match(dockerfile, /CMD \["node", "scripts\/start-server\.mjs"\]/);
   assert.match(serverLauncher, /assertProductionRuntimeConfiguration\(\)/);
   assert.match(gitAttributes, /Dockerfile text eol=lf/);
-  const runnerStage = dockerfile.slice(dockerfile.indexOf("FROM node:26-alpine AS runner"));
+  const runner = /^FROM alpine:(\d+\.\d+) AS runner$/m.exec(dockerfile);
+  assert.ok(runner, "web runtime must start from Alpine without npm");
+  const runnerStage = dockerfile.slice(runner.index + runner[0].length);
+  assert.ok(dockerfile.includes("FROM node:26-alpine" + runner[1] + " AS builder"));
+  assert.match(runnerStage, /^COPY --from=builder \/usr\/local\/bin\/node \/usr\/local\/bin\/node$/m);
+  assert.match(runnerStage, /^USER nextjs$/m);
+  assert.match(runnerStage, /^CMD \["node", "scripts\/start-server\.mjs"\]$/m);
+  assert.doesNotMatch(runnerStage, /^(?:FROM |RUN (?:npm|npx) )/m);
   assert.doesNotMatch(runnerStage, /COPY --from=prisma .*node_modules/);
 });
 
 test("migration tooling is isolated from the web runtime", () => {
-  assert.match(dockerfile, /FROM node:26-alpine AS migrate/);
+  const migrate = /^FROM node:26-alpine(\d+\.\d+) AS migrate$/m.exec(dockerfile);
+  assert.ok(migrate, "migration stage must use Node 26 on Alpine");
+  assert.ok(dockerfile.includes("FROM node:26-alpine" + migrate[1] + " AS prisma"));
   assert.match(
-    dockerfile,
+    dockerfile.slice(migrate.index).split("\nFROM ")[0],
     /CMD \["\.\/node_modules\/\.bin\/prisma", "migrate", "deploy"\]/,
   );
   assert.match(composeConfig, /app:\s*\n\s*image:/);

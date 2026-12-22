@@ -2,6 +2,9 @@
   "name": "portfolio-landing",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "tooling/next-root-glob"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build && node scripts/sanitize-standalone.mjs",
@@ -71,7 +74,7 @@
     "fast-uri": "3.1.9",
     "postcss": "8.5.28",
     "deepmerge-ts": "8.0.2",
-    "mysql2": "3.24.4",
+    "mysql2": "3.25.0",
     "@next/eslint-plugin-next": {
       "fast-glob": "$@portfolio/next-root-glob"
     },
