@@ -37,7 +37,8 @@ test("app image runs directly without a docker entrypoint", () => {
   const runner = /^FROM alpine:(\d+\.\d+) AS runner$/m.exec(dockerfile);
   assert.ok(runner, "web runtime must start from Alpine without npm");
   const runnerStage = dockerfile.slice(runner.index + runner[0].length);
-  assert.ok(dockerfile.includes("FROM node:26-alpine" + runner[1] + " AS builder"));
+  assert.ok(dockerfile.includes("FROM node:26-alpine" + runner[1] + " AS deps"));
+  assert.match(dockerfile, /^FROM deps AS builder$/m);
   assert.match(runnerStage, /^COPY --from=builder \/usr\/local\/bin\/node \/usr\/local\/bin\/node$/m);
   assert.match(runnerStage, /^USER nextjs$/m);
   assert.match(runnerStage, /^CMD \["node", "scripts\/start-server\.mjs"\]$/m);
@@ -45,10 +46,23 @@ test("app image runs directly without a docker entrypoint", () => {
   assert.doesNotMatch(runnerStage, /COPY --from=prisma .*node_modules/);
 });
 
+test("build targets reuse dependencies and generate their own Prisma client", () => {
+  const stages = dockerfile.split(/^FROM /m);
+  const prisma = stages.find((stage) => stage.startsWith("deps AS prisma"));
+  const builder = stages.find((stage) => stage.startsWith("deps AS builder"));
+  assert.ok(prisma && builder);
+  assert.doesNotMatch(prisma + builder, /COPY .*node_modules/);
+  assert.match(prisma, /COPY prisma .\/prisma[\s\S]*RUN npx prisma generate/);
+  assert.match(builder, /COPY \. \.[\s\S]*RUN npm run build/);
+  const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.match(scripts.build, /^prisma generate && next build/);
+});
+
 test("migration tooling is isolated from the web runtime", () => {
   const migrate = /^FROM node:26-alpine(\d+\.\d+) AS migrate$/m.exec(dockerfile);
   assert.ok(migrate, "migration stage must use Node 26 on Alpine");
-  assert.ok(dockerfile.includes("FROM node:26-alpine" + migrate[1] + " AS prisma"));
+  assert.ok(dockerfile.includes("FROM node:26-alpine" + migrate[1] + " AS deps"));
+  assert.match(dockerfile, /^FROM deps AS prisma$/m);
   assert.match(
     dockerfile.slice(migrate.index).split("\nFROM ")[0],
     /CMD \["\.\/node_modules\/\.bin\/prisma", "migrate", "deploy"\]/,
