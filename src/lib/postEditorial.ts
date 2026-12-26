@@ -161,14 +161,28 @@ function filterPosts(
   );
 }
 
-export async function listPublishedPosts(options: ListPostsOptions = {}) {
-  const posts = await prisma.post.findMany({
+function publishedRows() {
+  return prisma.post.findMany({
     where: publishedWhere(),
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
   });
-  const items = filterPosts(posts.map(toPublicPostSummary), options).sort(
-    (left, right) => Number(right.featured) - Number(left.featured),
-  );
+}
+
+function featuredFirst(left: { featured: boolean }, right: { featured: boolean }) {
+  return Number(right.featured) - Number(left.featured);
+}
+
+export async function getHomePosts() {
+  const rows = await publishedRows();
+  return {
+    posts: rows.sort(featuredFirst).slice(0, 4).map(toPublicPostSummary),
+    postCount: rows.length,
+  };
+}
+
+export async function listPublishedPosts(options: ListPostsOptions = {}) {
+  const posts = await publishedRows();
+  const items = filterPosts(posts.map(toPublicPostSummary), options).sort(featuredFirst);
   return options.limit ? items.slice(0, options.limit) : items;
 }
 
@@ -642,8 +656,4 @@ export async function getPostConnections(postId: string, tags: string[]) {
       currentIndex > 0 ? toPublicPostSummary(posts[currentIndex - 1]) : null,
     related,
   };
-}
-
-export async function countPublishedPosts(): Promise<number> {
-  return prisma.post.count({ where: publishedWhere() });
 }

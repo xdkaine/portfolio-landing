@@ -17,6 +17,7 @@ import {
   getPublishedPostBySlug,
   listPublishedPosts,
   getBlogIndex,
+  getHomePosts,
   deleteAdminPost,
   restoreAdminPost,
   restorePostRevision,
@@ -172,6 +173,32 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
       );
     },
   );
+  await t.test("home previews use the first four published posts and full total", async () => {
+    const publishedAt = new Date();
+    const fixtures = Array.from({ length: 7 }, (_, i) => ({
+      id: randomUUID(),
+      slug: marker + "-" + i,
+      title: "Home " + i,
+      excerpt: "Preview",
+      tags: ["HOME"],
+      date: "2026.12.01",
+      readTime: "1 MIN",
+      status: "PUBLISHED" as const,
+      published: i !== 6,
+      featured: i >= 4,
+      publishedAt,
+      createdAt: publishedAt,
+      draftSnapshot: { title: "Private edit" },
+    }));
+    postIds.push(...fixtures.map((row) => row.id));
+    await prisma.post.createMany({ data: fixtures });
+    const all = await listPublishedPosts();
+    const { posts, postCount } = await getHomePosts();
+    assert.equal(postCount, all.length);
+    assert.equal(all.filter((post) => postIds.includes(post.id)).length, 6);
+    assert.deepEqual(posts, all.slice(0, 4));
+    assert.equal(posts.some((post) => post.title === "Private edit"), false);
+  });
   await t.test(
     "bulk inbox edits roll back entirely on a stale version",
     async () => {
