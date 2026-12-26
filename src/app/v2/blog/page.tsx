@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicLink, PublicSharedElement, PublicTransitionSurface } from "@/components/v2/PublicTransition";
 import { ScrollReveal } from "@/components/v2/ScrollReveal";
-import { listPublishedPosts, listPublishedTags } from "@/lib/postEditorial";
+import { getBlogIndex } from "@/lib/postEditorial";
 import { TRANSITION_TYPES } from "@/lib/v2/publicTransition";
 import { createPublicPageMetadata } from "@/lib/v2/siteMetadata";
 import { getSiteSettings } from "@/lib/siteSettings";
@@ -36,13 +36,10 @@ export default async function BlogPage({
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
   const activeTag = params.tag?.trim().toUpperCase() ?? "";
-  const [posts, allPosts, tags, settings] = await Promise.all([
-    listPublishedPosts({ query, tag: activeTag }),
-    query || activeTag ? listPublishedPosts() : Promise.resolve(null),
-    listPublishedTags(),
+  const [{ posts, totalPosts, tags }, settings] = await Promise.all([
+    getBlogIndex({ query, tag: activeTag }),
     getSiteSettings(),
   ]);
-  const totalPosts = allPosts?.length ?? posts.length;
   const featured = posts.find((post) => post.featured) ?? (!query && !activeTag ? posts[0] : null);
   const remaining = featured ? posts.filter((post) => post.id !== featured.id) : posts;
   const linkForTag = (tag: string) => {

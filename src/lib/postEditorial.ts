@@ -144,36 +144,43 @@ function publishedWhere(options: ListPostsOptions = {}) {
   };
 }
 
+function filterPosts(
+  posts: ReturnType<typeof postSummary>[],
+  options: ListPostsOptions,
+) {
+  const query = options.query?.trim().toLowerCase();
+  const tag = options.tag?.trim().toUpperCase();
+  if (!query && !tag) return posts;
+  return posts.filter(
+    (post) =>
+      (!tag || post.tags.includes(tag)) &&
+      (!query ||
+        [post.title, post.excerpt, ...post.tags].some((text) =>
+          text.toLowerCase().includes(query),
+        )),
+  );
+}
+
 export async function listPublishedPosts(options: ListPostsOptions = {}) {
   const posts = await prisma.post.findMany({
     where: publishedWhere(),
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
   });
-  const query = options.query?.trim().toLowerCase();
-  const tag = options.tag?.trim().toUpperCase();
-  const items = posts
-    .map(toPublicPostSummary)
-    .filter(
-      (post) =>
-        (!tag || post.tags.includes(tag)) &&
-        (!query ||
-          [post.title, post.excerpt, ...post.tags].some((text) =>
-            text.toLowerCase().includes(query),
-          )),
-    )
-    .sort((left, right) => Number(right.featured) - Number(left.featured));
+  const items = filterPosts(posts.map(toPublicPostSummary), options).sort(
+    (left, right) => Number(right.featured) - Number(left.featured),
+  );
   return options.limit ? items.slice(0, options.limit) : items;
 }
-export async function listPublishedTags(): Promise<
-  { name: string; count: number }[]
-> {
+
+export async function getBlogIndex(options: Pick<ListPostsOptions, "query" | "tag">) {
   const posts = await listPublishedPosts();
   const counts = new Map<string, number>();
   for (const post of posts)
     for (const tag of post.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  return Array.from(counts, ([name, count]) => ({ name, count })).sort(
+  const tags = Array.from(counts, ([name, count]) => ({ name, count })).sort(
     (a, b) => b.count - a.count || a.name.localeCompare(b.name),
   );
+  return { posts: filterPosts(posts, options), totalPosts: posts.length, tags };
 }
 
 export async function getPublishedPostBySlug(slug: string) {
