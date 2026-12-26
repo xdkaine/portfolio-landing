@@ -7,23 +7,16 @@ COPY tooling/next-root-glob ./tooling/next-root-glob
 RUN npm ci --ignore-scripts
 
 # ─── Stage 2: Generate Prisma Client ──────────────────
-FROM node:26-alpine3.24 AS prisma
-WORKDIR /app
-
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json package-lock.json ./
-COPY --from=deps /app/tooling/next-root-glob ./tooling/next-root-glob
+FROM deps AS prisma
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 
 RUN npx prisma generate
 
 # ─── Stage 3: Build ───────────────────────────────────
-FROM node:26-alpine3.24 AS builder
-WORKDIR /app
-
-COPY --from=prisma /app/node_modules ./node_modules
-COPY --from=prisma /app/src/generated ./src/generated
+# The regular build regenerates Prisma from the checked-in schema.
+# Branch directly from deps so only the migration and db-setup targets need prisma.
+FROM deps AS builder
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
