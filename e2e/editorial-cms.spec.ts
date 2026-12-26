@@ -157,6 +157,13 @@ test.describe("Content authoring in the disposable stack", () => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expectBlockReplay(page, page.locator('article .article-prose > [data-story-reveal]').first());
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // Wait for the scroll observer to detach and the header to finish fading in.
+    // A media change alone can leave Axe measuring a partially transparent frame.
+    await expect(page.locator("article [data-story-reveal]")).toHaveCount(0);
+    const reveals = page.locator("header [data-scroll-reveal] > .scroll-reveal-content");
+    await expect.poll(() => reveals.evaluateAll(elements =>
+      elements.length > 0 && elements.every(element => getComputedStyle(element).opacity === "1")
+    )).toBe(true);
     const scan = await new AxeBuilder({ page }).analyze(); expect(scan.violations).toEqual([]);
     await page.goto(`/v1/admin/posts/${id}`);
     await page.getByRole("button", { name: "ARCHIVE", exact: true }).click();
