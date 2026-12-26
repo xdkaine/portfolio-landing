@@ -1,4 +1,4 @@
-import { listPublishedPosts } from "@/lib/postEditorial";
+import { listSitemapPosts } from "@/lib/postEditorial";
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/prisma";
 
@@ -70,7 +70,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const [posts, projects] = await Promise.all([
-      listPublishedPosts(),
+      listSitemapPosts(),
       prisma.project.findMany({
         where: { deletedAt: null },
         select: { number: true, updatedAt: true },
@@ -79,7 +79,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     const postRoutes = posts.map((post) => ({
       url: `${siteUrl}/v1/blog/${post.slug}`,
-      lastModified: post.updatedAt,
+      lastModified: post.updatedAt.toISOString(),
       changeFrequency: "monthly" as const,
       priority: 0.7,
     }));

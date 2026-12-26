@@ -1,4 +1,4 @@
-import { listPublishedPosts } from "@/lib/postEditorial";
+import { listFeedPosts } from "@/lib/postEditorial";
 import { getSiteSettings } from "@/lib/siteSettings";
 
 export const dynamic = "force-dynamic";
@@ -13,14 +13,14 @@ function escapeXml(value: string): string {
 }
 
 export async function GET() {
-  const [posts, settings] = await Promise.all([listPublishedPosts(), getSiteSettings()]);
+  const [posts, settings] = await Promise.all([listFeedPosts(), getSiteSettings()]);
   const root = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "https://phao.dev";
   const items = posts.map((post) => `
     <item>
       <title>${escapeXml(post.title)}</title>
       <link>${root}/v2/blog/${escapeXml(post.slug)}</link>
       <guid>${root}/v2/blog/${escapeXml(post.slug)}</guid>
-      <pubDate>${new Date(post.publishedAt ?? post.updatedAt).toUTCString()}</pubDate>
+      <pubDate>${(post.publishedAt ?? post.updatedAt).toUTCString()}</pubDate>
       <description>${escapeXml(post.excerpt)}</description>
     </item>`).join("");
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
