@@ -622,24 +622,35 @@ export async function getPostConnections(postId: string, tags: string[]) {
   const posts = await prisma.post.findMany({
     where: publishedWhere(),
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      tags: true,
+      slug: true,
+      title: true,
+      publishedAt: true,
+      date: true,
+    },
   });
-  const publicPosts = posts;
-  const currentIndex = publicPosts.findIndex((post) => post.id === postId);
-  const related = publicPosts
+  const toLink = (post: (typeof posts)[number]) => ({
+    slug: post.slug,
+    title: post.title,
+    date: publicationDate(post),
+  });
+  const currentIndex = posts.findIndex((post) => post.id === postId);
+  const related = posts
     .filter(
       (post) =>
         post.id !== postId && post.tags.some((tag) => tags.includes(tag)),
     )
     .slice(0, 3)
-    .map(toPublicPostSummary);
+    .map(toLink);
 
   return {
     previous:
       currentIndex >= 0 && currentIndex < posts.length - 1
-        ? toPublicPostSummary(posts[currentIndex + 1])
+        ? toLink(posts[currentIndex + 1])
         : null,
-    next:
-      currentIndex > 0 ? toPublicPostSummary(posts[currentIndex - 1]) : null,
+    next: currentIndex > 0 ? toLink(posts[currentIndex - 1]) : null,
     related,
   };
 }
