@@ -11,24 +11,57 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.gitattributes
-            /.github/workflows/
-            *.py
-            package.json
-            package-lock.json
+      - name: Fetch validation inputs and pinned actionlint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            unset GH_TOKEN
+            archive="$RUNNER_TEMP/actionlint.tar.gz"
+            curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+            echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+            tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          ) &
+          linter=$!
+          # Require the optional actionlint backend while Git fetches the merge.
+          (unset GH_TOKEN; shellcheck --version) &
+          shellcheck_pid=$!
+
+          # Pass credentials only to Git, including its lazy fetch of sparse blobs.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          unset GH_TOKEN
+          echo "::add-mask::$auth"
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git sparse-checkout set --no-cone --stdin <<'PATHS'
+          /.gitattributes
+          /.github/workflows/
+          *.py
+          package.json
+          package-lock.json
+          PATHS
+          export GIT_AUTH_HEADER="AUTHORIZATION: basic $auth"
+          git_auth=(git --config-env="http.$GITHUB_SERVER_URL/.extraheader=GIT_AUTH_HEADER")
+          # Retry the network fetch only, as actions/checkout does.
+          for attempt in 1 2 3; do
+            if "${git_auth[@]}" fetch -q --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"; then
+              break
+            fi
+            if (( attempt == 3 )); then exit 1; fi
+            sleep "$((10 + RANDOM % 11))"
+          done
+          "${git_auth[@]}" checkout -q --detach FETCH_HEAD
+          unset GIT_AUTH_HEADER auth
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          wait "$linter"
+          wait "$shellcheck_pid"
       - name: Check workflow definitions
         shell: bash
         run: |
           set -euo pipefail
-          archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           echo 'self-hosted-runner: {labels: ["Linux", "X64", "portfolio-local", "self-hosted"]}' > "$RUNNER_TEMP/labels.yaml"
           "$RUNNER_TEMP/actionlint" -config-file "$RUNNER_TEMP/labels.yaml" .github/workflows/*.y*ml
       - name: Check Python syntax and dependency manifests
