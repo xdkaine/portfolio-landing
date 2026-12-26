@@ -12,7 +12,7 @@ name: portfolio-runner
 
 services:
   github-runner:
-    image: myoung34/github-runner:2.334.0
+    image: myoung34/github-runner:2.339.0
     container_name: portfolio-github-runner
     restart: unless-stopped
     environment:
