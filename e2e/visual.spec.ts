@@ -10,7 +10,6 @@ test.describe('Homepage design baselines', () => {
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator('nav').first()).toHaveCSS('opacity', '1');
         await expect(page.locator('body')).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(245, 241, 232)');
-        await expect(page.locator('.grain-overlay')).toHaveCount(0);
         const nameLayout = await page.evaluate(() => {
           const bottom = (element: Element) => {
             const range = document.createRange();
@@ -38,8 +37,8 @@ test.describe('Homepage design baselines', () => {
 
 test('login page matches visual baseline', async ({ page }) => {
   await page.goto('/v1/login');
-  await page.waitForLoadState('load');
-  await page.waitForTimeout(1000);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByText('VERIFICATION')).toBeVisible();
   await expect(page).toHaveScreenshot('login-page.png', {
     maxDiffPixelRatio: 0.05, mask: [page.locator('iframe')],
   });

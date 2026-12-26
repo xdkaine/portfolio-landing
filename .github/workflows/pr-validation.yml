@@ -16,6 +16,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.gitattributes
             /.github/workflows/
             *.py
             package.json
