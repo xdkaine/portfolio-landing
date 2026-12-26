@@ -16,7 +16,7 @@ import {
   publishAdminPost,
   getPublishedPostBySlug,
   listPublishedPosts,
-  listPublishedTags,
+  getBlogIndex,
   deleteAdminPost,
   restoreAdminPost,
   restorePostRevision,
@@ -107,10 +107,14 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
         ),
         false,
       );
-      assert.equal(
-        (await listPublishedTags()).some((tag) => tag.name === "DRAFTONLY"),
-        false,
-      );
+      const filtered = await getBlogIndex({ query: "Secret working title" });
+      assert.equal(filtered.posts.some((post) => post.id === draft.id), false);
+      assert.equal(filtered.tags.some((tag) => tag.name === "DRAFTONLY"), false);
+      assert.ok(filtered.tags.some((tag) => tag.name === "ORIGINAL"));
+      const match = await getBlogIndex({ query: "rigi", tag: "original" });
+      assert.ok(match.posts.some((post) => post.id === draft.id));
+      assert.equal(filtered.totalPosts, (await listPublishedPosts()).length);
+      assert.deepEqual(filtered.tags, match.tags);
       await assert.rejects(
         updateAdminPost(
           draft.id,
