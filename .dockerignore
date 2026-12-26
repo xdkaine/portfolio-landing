@@ -19,3 +19,8 @@ README.md
 _work
 public/uploads
 src/generated/prisma
+
+# Playwright writes reports while the release build reads its context.
+playwright-report
+test-results
+coverage-reports

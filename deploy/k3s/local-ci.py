@@ -1,4 +1,5 @@
 """Local CI preserves regression gates and keeps packages on NFS."""
+from concurrent.futures import ThreadPoolExecutor
 import pathlib,os,subprocess,json,shutil,time,tempfile
 key=os.environ['LOCAL_CI_KEY'];rev=os.environ['GITHUB_SHA'];branch=os.environ['GITHUB_REF_NAME']
 def run(*a,**kw):subprocess.run(a,check=True,**kw)
@@ -23,17 +24,30 @@ try:
  run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost','-keyout',tls.name+'/key.pem','-out',tls.name+'/cert.pem',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  pathlib.Path(tls.name+'/key.pem').chmod(0o600)
  run('npm','ci')
- run('npx','tsc','--noEmit')
- run('npm','run','lint')
+ # Both checks consume the generated client from npm ci.
+ with ThreadPoolExecutor(max_workers=1) as pool:
+  types = pool.submit(run, 'npx', 'tsc', '--noEmit')
+  run('npm','run','lint')
+  types.result()
  run('npm','test')
  run('python3','-m','unittest','discover','-s','deploy/k3s/tests','-v')
  run('npm','audit','--audit-level=high')
  run(*compose,'up','--build','-d','--wait')
- run('npx','playwright','install','chromium')
- run('npm','run','test:e2e')
+ # Compose has already built the test site. Continue building one image at
+ # a time while the browser exercises it. Only package after both paths pass.
+ def build_release():
+  for name, target in [('app', 'runner'), ('migrate', 'migrate')]:
+   run('docker', 'build', '--target', target, '--cpu-period=100000',
+       '--cpu-quota=300000', '--memory=8g', '--build-arg', 'APP_REVISION='+rev,
+       '--build-arg', 'NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),
+       '--build-arg', 'NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),
+       '-t', 'portfolio-'+name+':'+rev, '.')
+ with ThreadPoolExecutor(max_workers=1) as pool:
+  images = pool.submit(build_release)
+  run('npx','playwright','install','chromium')
+  run('npm','run','test:e2e')
+  images.result()
  run(*compose,'down','-v','--remove-orphans')
- for name,target in [('app','runner'),('migrate','migrate')]:
-  run('docker','build','--target',target,'--build-arg','APP_REVISION='+rev,'--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),'--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),'-t','portfolio-'+name+':'+rev,'.')
  run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
  run('docker','image','prune','--all','--force')
  if branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
