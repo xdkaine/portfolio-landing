@@ -113,13 +113,14 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 }
 
 test("homepage title stays synchronized with the visible aliases and stops on other routes", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/v2");
   await expect(page).toHaveTitle(/\| Thomas Phao — Builder & Developer/);
   const samples: string[] = [];
   const activeAliases = new Set<string>();
-  // Sample the running animation; native route transitions use real animation frames too.
+  // Run every scheduled frame and timeout between samples, including after navigation.
   for (const milliseconds of [800, 2000, 800, 800, 2000, 800, 800, 2000]) {
-    await page.waitForTimeout(milliseconds);
+    await page.clock.runFor(milliseconds);
     const sample = await page.evaluate(() => {
       const hero = document.querySelector("main h1 .absolute.inset-0");
       const nav = document.querySelector("nav a .absolute.inset-0");
@@ -144,7 +145,7 @@ test("homepage title stays synchronized with the visible aliases and stops on ot
   await page.getByRole("link", { name: "CONTACT ME", exact: true }).click();
   await expect(page).toHaveURL(/\/v2\/contact$/, { timeout: 15_000 });
   await expect(page).toHaveTitle("Contact | Thomas Phao");
-  await page.waitForTimeout(6000);
+  await page.clock.runFor(6000);
   await expect(page).toHaveTitle("Contact | Thomas Phao");
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page).toHaveURL(/\/v2$/, { timeout: 15_000 });
