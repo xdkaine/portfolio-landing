@@ -22,6 +22,8 @@ import {
   deleteAdminPost,
   restoreAdminPost,
   restorePostRevision,
+  listFeedPosts,
+  listSitemapPosts,
 } from "../src/lib/postEditorial";
 import {
   createProject,
@@ -128,6 +130,15 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
       assert.ok(match.posts.some((post) => post.id === draft.id));
       assert.equal(filtered.totalPosts, (await listPublishedPosts()).length);
       assert.deepEqual(filtered.tags, match.tags);
+      const feed = (await listFeedPosts()).find((post) => post.slug === marker);
+      assert.equal(feed?.title, "Published title");
+      assert.deepEqual(Object.keys(feed).sort(), [
+        "excerpt", "featured", "publishedAt", "slug", "title", "updatedAt",
+      ]);
+      assert.deepEqual(
+        (await listSitemapPosts()).find((post) => post.slug === marker),
+        { slug: marker, featured: feed.featured, updatedAt: feed.updatedAt },
+      );
       await assert.rejects(
         updateAdminPost(
           draft.id,
@@ -173,6 +184,8 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
       );
       const trashed = await deleteAdminPost(draft.id, restored.version, marker);
       assert.equal(await getPublishedPostBySlug(marker), null);
+      assert.equal((await listFeedPosts()).some((post) => post.slug === marker), false);
+      assert.equal((await listSitemapPosts()).some((post) => post.slug === marker), false);
       const recovered = await restoreAdminPost(
         draft.id,
         trashed.version,

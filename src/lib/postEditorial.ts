@@ -197,6 +197,33 @@ export async function getBlogIndex(options: Pick<ListPostsOptions, "query" | "ta
   return { posts: filterPosts(posts, options), totalPosts: posts.length, tags };
 }
 
+// RSS and the sitemap never need article bodies, draft snapshots or read times.
+function xmlPostQuery() {
+  return {
+    where: publishedWhere(),
+    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+    select: { slug: true, updatedAt: true, featured: true },
+  } satisfies Prisma.PostFindManyArgs;
+}
+
+function xmlFeaturedFirst(a: { featured: boolean }, b: { featured: boolean }) {
+  return Number(b.featured) - Number(a.featured);
+}
+
+export async function listSitemapPosts() {
+  const posts = await prisma.post.findMany(xmlPostQuery());
+  return posts.sort(xmlFeaturedFirst);
+}
+
+export async function listFeedPosts() {
+  const query = xmlPostQuery();
+  const posts = await prisma.post.findMany({
+    ...query,
+    select: { ...query.select, title: true, excerpt: true, publishedAt: true },
+  });
+  return posts.sort(xmlFeaturedFirst);
+}
+
 export async function getPublishedPostBySlug(slug: string) {
   const post = await prisma.post.findFirst({
     where: { slug, ...publishedWhere() },
