@@ -6,7 +6,7 @@ import { projectCover } from "@/lib/projectMedia";
 import HomePageClient from "@/components/v2/HomePageClient";
 import { PublicTransitionSurface } from "@/components/v2/PublicTransition";
 import { getProjectTeaser } from "@/lib/projectTeaser";
-import { countPublishedPosts, listPublishedPosts } from "@/lib/postEditorial";
+import { getHomePosts } from "@/lib/postEditorial";
 import { buildHomeStats } from "@/lib/homeStats";
 import { listProjects } from "@/lib/projectCatalog";
 import { getSiteSettings } from "@/lib/siteSettings";
@@ -18,12 +18,11 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function HomePage() {
-  const [settings, projects, posts, about, postCount] = await Promise.all([
+  const [settings, projects, { posts, postCount }, about] = await Promise.all([
     getSiteSettings(),
     listProjects(),
-    listPublishedPosts({ limit: 4 }),
+    getHomePosts(),
     getAboutContent().then(result => result.content).catch(() => DEFAULT_ABOUT_CONTENT),
-    countPublishedPosts(),
   ]);
   const featured = projects.filter((project) => project.featured);
   const selectedProjects = (featured.length > 0 ? featured : projects).slice(0, 3);

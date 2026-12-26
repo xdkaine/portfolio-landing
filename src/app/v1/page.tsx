@@ -1,5 +1,5 @@
 import HomePageClient from "@/components/HomePageClient";
-import { listPublishedPosts } from "@/lib/postEditorial";
+import { getHomePosts } from "@/lib/postEditorial";
 import { listProjects } from "@/lib/projectCatalog";
 import { getSiteSettings } from "@/lib/siteSettings";
 import { pickPublicSiteSettings } from "@/lib/siteSettings-schema";
@@ -8,10 +8,10 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function HomePage() {
-  const [settings, projects, posts] = await Promise.all([
+  const [settings, projects, { posts }] = await Promise.all([
     getSiteSettings(),
     listProjects(),
-    listPublishedPosts({ limit: 4 }),
+    getHomePosts(),
   ]);
   const featured = projects.filter((project) => project.featured);
   const selectedProjects = (featured.length > 0 ? featured : projects).slice(0, 4);
