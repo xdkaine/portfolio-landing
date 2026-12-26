@@ -14,6 +14,7 @@ import {
   createDraftPost,
   updateAdminPost,
   publishAdminPost,
+  getPostConnections,
   getPublishedPostBySlug,
   listPublishedPosts,
   getBlogIndex,
@@ -108,6 +109,16 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
           (post) => post.id === draft.id,
         ),
         false,
+      );
+      const links = await getPostConnections("missing", ["ORIGINAL"]);
+      assert.deepEqual(links, {
+        previous: null,
+        next: null,
+        related: [{ slug: marker, title: "Published title", date: live.date }],
+      });
+      assert.deepEqual(
+        (await getPostConnections(draft.id, ["ORIGINAL"])).related,
+        [],
       );
       const filtered = await getBlogIndex({ query: "Secret working title" });
       assert.equal(filtered.posts.some((post) => post.id === draft.id), false);
