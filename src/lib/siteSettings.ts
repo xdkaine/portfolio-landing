@@ -1,6 +1,7 @@
 import { requireVersion, CmsError } from "./cmsRules";
 import "server-only";
 
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -12,7 +13,8 @@ import {
 
 const DB_SETTING_KEYS = Object.values(SITE_SETTING_KEYS);
 
-export async function getSiteSettings(): Promise<SiteSettings> {
+// Share one snapshot across metadata, layouts and the page for this render only.
+export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
   try {
     const rows = await prisma.siteSetting.findMany({
       where: { key: { in: DB_SETTING_KEYS } },
@@ -23,7 +25,7 @@ export async function getSiteSettings(): Promise<SiteSettings> {
   } catch {
     return { ...DEFAULT_SITE_SETTINGS };
   }
-}
+});
 
 export async function updateSiteSettings(
   input: unknown,

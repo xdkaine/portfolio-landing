@@ -36,7 +36,6 @@ const loadProject = cache(async (id: string) => {
     return null;
   }
 });
-const loadSiteSettings = cache(getSiteSettings);
 
 interface NormalizedProject {
   id: string;
@@ -107,7 +106,7 @@ export async function generateMetadata({
   const { id } = await params;
   const [project, settings] = await Promise.all([
     loadProject(id),
-    loadSiteSettings(),
+    getSiteSettings(),
   ]);
   if (!project) return {};
 
@@ -148,7 +147,7 @@ export default async function ProjectDetailPage({
 }) {
   const { id } = await params;
   const [settings, project] = await Promise.all([
-    loadSiteSettings(),
+    getSiteSettings(),
     loadProject(id),
   ]);
 
