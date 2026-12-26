@@ -30,6 +30,7 @@ import {
   updateProject,
   deleteProject,
   reorderProjects,
+  getProjectByIdOrNumber,
   listProjects,
 } from "../src/lib/projectCatalog";
 import { listMessages, updateMessages } from "../src/lib/messageInbox";
@@ -290,7 +291,7 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
       );
       const two = await createProject(
         {
-          number: `${marker}-2`,
+          number: one.id, // Public numbers can coincide with another project's ID.
           title: "QA Two",
           description: "Description",
           tags: [],
@@ -300,6 +301,10 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
         marker,
       );
       projectIds.push(one.id, two.id);
+      assert.equal((await getProjectByIdOrNumber(one.id))?.id, one.id);
+      assert.deepEqual(await getProjectByIdOrNumber(one.number), one);
+      assert.equal((await getProjectByIdOrNumber(two.id))?.id, two.id);
+      assert.equal(await getProjectByIdOrNumber(`${marker}-missing`), null);
       await assert.rejects(
         updateProject(
           one.id,
@@ -335,6 +340,8 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
         original,
       );
       await deleteProject(one.id, one.version, marker);
+      assert.equal(await getProjectByIdOrNumber(one.id), null);
+      assert.equal(await getProjectByIdOrNumber(one.number), null);
       assert.equal(
         (await listProjects()).some((row) => row.id === one.id),
         false,

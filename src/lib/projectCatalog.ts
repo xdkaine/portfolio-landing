@@ -314,9 +314,11 @@ export async function listProjects(
 }
 
 export async function getProjectByIdOrNumber(idOrNumber: string) {
-  const project =
-    (await prisma.project.findUnique({ where: { id: idOrNumber } })) ??
-    (await prisma.project.findUnique({ where: { number: idOrNumber } }));
+  const matches = await prisma.project.findMany({
+    where: { OR: [{ id: idOrNumber }, { number: idOrNumber }] },
+  });
+  // Both keys are unique. Even a deleted ID takes precedence over a matching number.
+  const project = matches.find((row) => row.id === idOrNumber) ?? matches[0];
 
   return project && !project.deletedAt ? attachCaseStudy(project) : null;
 }
