@@ -11,7 +11,6 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const loadPost = cache(getPublishedPostBySlug);
-const loadSiteSettings = cache(getSiteSettings);
 
 export async function generateMetadata({
   params,
@@ -21,7 +20,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const [post, settings] = await Promise.all([
     loadPost(slug),
-    loadSiteSettings(),
+    getSiteSettings(),
   ]);
   if (!post) return {};
 
@@ -66,7 +65,7 @@ export default async function BlogPostPage({
   if (!post) notFound();
 
   const [settings, connections] = await Promise.all([
-    loadSiteSettings(),
+    getSiteSettings(),
     getPostConnections(post.id, post.tags),
   ]);
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "https://phao.dev";

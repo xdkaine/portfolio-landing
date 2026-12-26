@@ -32,6 +32,7 @@ import { listMessages, updateMessages } from "../src/lib/messageInbox";
 import {
   updateSiteSettings,
   getAdminSiteSettings,
+  getSiteSettings,
 } from "../src/lib/siteSettings";
 import { recordAnalytics, analyticsReport } from "../src/lib/analyticsStore";
 
@@ -295,11 +296,13 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
     "settings reject stale updates and retain the saved configuration",
     async () => {
       const previous = await getAdminSiteSettings();
+      assert.equal((await getSiteSettings()).siteName, previous.siteName);
       const saved = await updateSiteSettings(
         { siteName: "QA Workspace", version: previous._version },
         marker,
       );
       assert.equal(saved?.siteName, "QA Workspace");
+      assert.equal((await getSiteSettings()).siteName, "QA Workspace");
       await assert.rejects(
         updateSiteSettings(
           { siteName: "Overwrite", version: previous._version },
@@ -312,6 +315,7 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
         { ...previous, version: saved?._version },
         marker,
       );
+      assert.equal((await getSiteSettings()).siteName, previous.siteName);
     },
   );
   await t.test(
