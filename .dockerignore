@@ -20,7 +20,9 @@ _work
 public/uploads
 src/generated/prisma
 
-# Playwright writes reports while the release build reads its context.
+# Host-only CI outputs, including the link to the release staging directory.
 playwright-report
 test-results
 coverage-reports
+*.tsbuildinfo
+release
