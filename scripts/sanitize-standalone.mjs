@@ -31,7 +31,6 @@ const remainingEntries = await readdir(standaloneRoot);
 const leakedEntry = remainingEntries.find(
   (entry) =>
     forbiddenEntries.includes(entry) ||
-    entry === ".env" ||
     entry.startsWith(".env."),
 );
 

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { uniqueConflictResponse } from "@/lib/uniqueConflict";
 import { createDraftPost, listAdminPosts } from "@/lib/postEditorial";
 import {
   requireAdminApi,
@@ -22,7 +23,9 @@ export async function POST(request: Request) {
 
   try {
     return NextResponse.json(await createDraftPost(), { status: 201 });
-  } catch {
+  } catch (error) {
+    const conflict = uniqueConflictResponse(error);
+    if (conflict) return conflict;
     return NextResponse.json({ error: "Failed to create draft" }, { status: 500 });
   }
 }

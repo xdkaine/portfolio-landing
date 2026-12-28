@@ -29,14 +29,6 @@ services:
   #     dockerfile: Dockerfile
   #     target: prisma
   #   environment:
-
-  # ─── Prisma DB Init (one-time) ───────────────────────
-  # db-init:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile
-  #     target: prisma
-  #   environment:
   #     DATABASE_URL: "postgresql://xtomm:xtomm_secret@db:5432/portfolio?schema=public"
   #   command: ["npx", "prisma", "db", "push"]
   #   depends_on:

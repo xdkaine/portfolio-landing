@@ -1,4 +1,8 @@
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PostDocumentBody as V1Body } from "@/components/blog/PostBody";
+import { PostDocumentBody as V2Body } from "@/components/v2/blog/PostBody";
 import assert from "node:assert/strict";
 import {
   calculatePostReadTime,
@@ -54,4 +58,36 @@ test("generates unique heading anchors and detects missing image alt text", () =
     document?.content?.[2]?.attrs?.src,
     "/v1/uploads/posts/frame.webp",
   );
+});
+
+test("heading anchors never collide with a literal numbered title", () => {
+  for (const [titles, ids] of [
+    [["Plan", "Plan", "Plan 2"], ["plan", "plan-2", "plan-2-2"]],
+    [["Plan", "Plan 2", "Plan"], ["plan", "plan-2", "plan-3"]],
+  ]) {
+    const document = normalizePostDocument({
+      type: "doc",
+      content: titles.map(text => ({ type: "heading", content: [{ type: "text", text }] })),
+    });
+    assert.deepEqual(getPostHeadings(document).map(heading => heading.id), ids);
+  }
+});
+
+test("empty headings leave the contents link on the next named heading in both renderers", () => {
+  const document = normalizePostDocument({
+    type: "doc",
+    content: [
+      { type: "heading" },
+      { type: "blockquote", content: [
+        { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Details" }] },
+      ] },
+    ],
+  });
+  assert.ok(document);
+  assert.deepEqual(getPostHeadings(document), [{ id: "details", text: "Details", level: 3 }]);
+  for (const Body of [V1Body, V2Body]) {
+    const html = renderToStaticMarkup(createElement(Body, { document }));
+    assert.match(html, /<h2><\/h2>/);
+    assert.match(html, /<h3 id="details"><span>Details<\/span><\/h3>/);
+  }
 });

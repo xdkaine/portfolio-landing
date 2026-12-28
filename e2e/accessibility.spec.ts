@@ -18,15 +18,12 @@ test.describe('Accessibility (a11y) Scans', () => {
       await page.emulateMedia({ reducedMotion: 'reduce', colorScheme });
       await page.goto(route);
 
-      // Wait for the main content to load
       await page.waitForLoadState('load');
       await page.evaluate(() => document.fonts.ready);
       await expect(page.locator('nav').first()).toHaveCSS('opacity', '1');
 
       const accessibilityScanResults = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        // You can exclude specific known issues here if needed
-        // .exclude('.known-violation-class')
         .analyze();
 
       expect(accessibilityScanResults.violations).toEqual([]);

@@ -59,7 +59,14 @@ test("every request rechecks grant revocation, scope, consumption, current role,
   assert.equal(await resolveApprovedAdminSession(token, { ...deps, mappedUserId: () => null }), null);
   assert.equal(await resolveApprovedAdminSession(token, { ...deps, providerSessionLive: async () => false }), null);
   assert.equal(await resolveApprovedAdminSession(token, { ...deps, loadGrant: async () => { throw Error("database unavailable"); } }), null);
-  assert.equal(await resolveApprovedAdminSession(token, { ...deps, enabled: false, loadGrant: async () => { assert.fail("disabled access must not read grants"); } }), null);
+});
+
+test("disabled access never reads a grant", async t => {
+  const { identity, grant, deps } = fixture();
+  const token = await sealTestIdentity("admin-session", identity, Math.floor(grant.sessionExpiresAt!.getTime() / 1000));
+  const loadGrant = t.mock.fn(deps.loadGrant);
+  assert.equal(await resolveApprovedAdminSession(token, { ...deps, enabled: false, loadGrant }), null);
+  assert.equal(loadGrant.mock.callCount(), 0);
 });
 test("legacy read-only tokens remain invalid even when their old encryption key and grant ID are valid", async () => {
   const { identity, grant, deps } = fixture();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { uniqueConflictResponse } from "@/lib/uniqueConflict";
 import {
   deleteAdminPost,
   getAdminPostById,
@@ -29,6 +30,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const { id } = await params;
     return NextResponse.json(await updateAdminPost(id, await request.json()));
   } catch (error) {
+    const conflict = uniqueConflictResponse(error);
+    if (conflict) return conflict;
     if (error instanceof PostEditorialError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
