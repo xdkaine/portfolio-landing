@@ -51,7 +51,7 @@ services:
         condition: service_completed_successfully
 
   nginx:
-    image: nginx:1.31.1-alpine
+    image: nginx:1.31.11-alpine
     command: ["/bin/sh", "/etc/nginx/portfolio/start-ci.sh"]
     ports:
       - "127.0.0.1:18089:18089"
