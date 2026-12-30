@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
@@ -13,7 +14,7 @@ const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const disposable = (baseURL?: string) => process.env.CI === "true" && baseURL === "https://127.0.0.1:18089";
 function sql(baseURL: string | undefined, statement: string) {
   if (!disposable(baseURL)) throw new Error("Blog fixtures require the exact disposable CI database.");
-  return execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: statement, encoding: "utf8", timeout: 10000 });
+  return execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: statement, encoding: "utf8", timeout: 10000 });
 }
 
 test.describe("V2 published blog content", () => {

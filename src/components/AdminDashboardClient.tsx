@@ -21,7 +21,7 @@ import {
   type ContactMsg,
   type EditableProject,
   type LinkClickMetric,
-  type Post,
+  type AdminPost,
   type Project,
 } from "@/lib/adminDashboardData";
 import {
@@ -56,7 +56,8 @@ export default function AdminDashboardClient() {
     return isTab(queryTab) ? queryTab : "projects";
   }, [searchParams]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<AdminPost[]>([]);
+  const activePosts = useMemo(() => posts.filter((post) => !post.deletedAt), [posts]);
   const [messages, setMessages] = useState<ContactMsg[]>([]);
   const [linkClicks, setLinkClicks] = useState<LinkClickMetric[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
@@ -316,7 +317,7 @@ export default function AdminDashboardClient() {
   const tabs = useMemo<{ key: Tab; label: string; count: number }[]>(
     () => [
       { key: "projects", label: "PROJECTS", count: projects.length },
-      { key: "posts", label: "BLOG POSTS", count: posts.length },
+      { key: "posts", label: "BLOG POSTS", count: activePosts.length },
       { key: "about", label: "ABOUT", count: 1 },
       { key: "messages", label: "MESSAGES", count: unreadMessagesCount },
       { key: "metrics", label: "ANALYTICS", count: linkClicks.length },
@@ -324,7 +325,7 @@ export default function AdminDashboardClient() {
     ],
     [
       linkClicks.length,
-      posts.length,
+      activePosts.length,
       projects.length,
       unreadMessagesCount,
     ],
@@ -402,7 +403,7 @@ export default function AdminDashboardClient() {
             {tab === "metrics" && (
               <AdminMetricsDashboard
                 projects={projects}
-                posts={posts}
+                posts={activePosts}
                 messages={messages}
                 linkClicks={linkClicks}
                 settings={settings}

@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -56,7 +57,7 @@ test.describe("Content authoring in the disposable stack", () => {
       Object.assign(credentials, JSON.parse(readFileSync(process.env.EDITORIAL_CREDENTIALS_FILE!, "utf8")));
       return;
     }
-    execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
+    execFileSync("docker", [...fixtureCompose(), "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
     bootstrapped = true;
   });
 
@@ -130,9 +131,15 @@ test.describe("Content authoring in the disposable stack", () => {
     test.skip(!authorizedFixture(baseURL), "CMS writes are limited to the guarded disposable stack.");
     test.setTimeout(180000); await login(page);
     await page.getByRole("tab", { name: /^BLOG POSTS/ }).click();
+    const created = page.waitForResponse(response => response.url().endsWith("/v1/api/admin/posts") && response.request().method() === "POST");
     await page.getByRole("button", { name: /NEW BLOG POST/ }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const { id } = await response.json();
+    expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
+    createdPosts.push(id);
+    await expect(page).toHaveURL(`/v1/admin/posts/${id}`);
     await expect(page.getByRole("heading", { name: "Write a blog post" })).toBeVisible();
-    const id = page.url().split("/").at(-1)!; createdPosts.push(id);
     const title = `Editorial post ${randomUUID().slice(0, 8)}`;
     await page.getByRole("textbox", { name: "Post title", exact: true }).fill(title);
     await page.getByRole("textbox", { name: "Page content", exact: true }).fill("This opening text becomes the summary automatically.");
@@ -140,12 +147,14 @@ test.describe("Content authoring in the disposable stack", () => {
     await page.getByRole("button", { name: "SAVE NOW", exact: true }).click();
     await expect(page.getByText("SAVED", { exact: true })).toBeVisible();
     const draft = await (await page.request.get(`/v1/api/admin/posts/${id}`)).json();
-    await page.goto(`/v1/admin/posts/${id}/preview`);
+    expect(draft.version).toBeGreaterThan(1);
+    await page.getByRole("button", { name: "Preview saved draft", exact: true }).click();
+    await expect(page).toHaveURL(`/v1/admin/posts/${id}/preview`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
     await expect(page.locator('figure[data-layout="wide"] img')).toHaveAttribute("alt", "Synthetic editorial image 1");
     await expect(page.locator('[data-story-reveal]')).toHaveCount(0);
     expect((await page.request.get(`/v1/api/posts/${draft.slug}`)).status()).toBe(404);
-    expect((await page.request.get(`/v1/api/posts/${draft.slug}`)).status()).toBe(404);
+    expect((await page.request.get(`/v2/api/posts/${draft.slug}`)).status()).toBe(404);
     await page.goto(`/v1/admin/posts/${id}`);
     await page.getByRole("button", { name: "PUBLISH", exact: true }).click();
     await expect(page.getByText("Blog post published.", { exact: true })).toBeVisible();
@@ -159,10 +168,37 @@ test.describe("Content authoring in the disposable stack", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const scan = await new AxeBuilder({ page }).analyze(); expect(scan.violations).toEqual([]);
     await page.goto(`/v1/admin/posts/${id}`);
+    const titleField = page.getByRole("textbox", { name: "Post title", exact: true });
+    const pendingTitle = `${title} pending`;
+    await titleField.fill(pendingTitle);
+    await page.getByRole("button", { name: "SAVE NOW", exact: true }).click();
+    await expect(page.getByText(/PUBLISHED .*Pending edits/)).toBeVisible();
+    for (const site of ["v1", "v2"]) {
+      const live = await page.request.get(`/${site}/api/posts/${draft.slug}`);
+      expect(live.ok()).toBeTruthy();
+      const payload = await live.json();
+      expect((site === "v2" ? payload.data : payload).title).toBe(title);
+    }
     await page.getByRole("button", { name: "ARCHIVE", exact: true }).click();
     await expect(page.getByText("Blog post archived.", { exact: true })).toBeVisible();
     expect((await page.request.get(`/v1/api/posts/${draft.slug}`)).status()).toBe(404);
-    expect((await page.request.get(`/v1/api/posts/${draft.slug}`)).status()).toBe(404);
+    expect((await page.request.get(`/v2/api/posts/${draft.slug}`)).status()).toBe(404);
+
+    const archived = await (await page.request.get(`/v1/api/admin/posts/${id}`)).json();
+    expect(archived).toMatchObject({ status: "ARCHIVED", title: pendingTitle, hasUnpublishedChanges: false });
+    await page.getByText(/Revision history/).click();
+    await page.getByRole("button", { name: new RegExp(`^Version ${draft.version} . Restore draft`) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Restore draft", exact: true }).click();
+    await expect(titleField).toHaveValue(title);
+
+    await page.goto("/v1/admin?tab=posts");
+    const row = page.getByRole("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+    await row.getByRole("button", { name: "Move to Trash", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Move to Trash", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await page.getByRole("button", { name: "TRASH", exact: true }).click();
+    await row.getByRole("button", { name: "Restore draft", exact: true }).click();
+    await expect(row.getByText("DRAFT", { exact: true })).toBeVisible();
   });
 
   test("About saves editable content, protects newer versions and remains usable on mobile", async ({ page, baseURL }) => {
@@ -197,9 +233,31 @@ test.describe("Content authoring in the disposable stack", () => {
     try {
       if (sessionCookies.length) await page.context().addCookies(sessionCookies);
       else if (createdPosts.length || createdProjects.length) await login(page);
-      for (const id of createdPosts) await page.request.delete(`/v1/api/admin/posts/${id}`);
+      for (const id of createdPosts) {
+        const saved = await page.request.get(`/v1/api/admin/posts/${id}`);
+        expect(saved.ok()).toBeTruthy();
+        const post = await saved.json();
+        if (!post.deletedAt) {
+          const removed = await page.request.delete(`/v1/api/admin/posts/${id}`, { data: { version: post.version } });
+          expect(removed.ok()).toBeTruthy();
+        }
+      }
       for (const id of createdProjects) await page.request.delete(`/v1/api/projects/${id}`);
-    } finally { await page.close(); }
-    if (bootstrapped) execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: `DELETE FROM users WHERE email='${credentials.email}';`, encoding: "utf8", timeout: 10000 });
+    } finally {
+      await page.close();
+      if (bootstrapped) {
+        // Only the disposable Compose stack owns these posts and their audit rows.
+        const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+        const postIds = createdPosts.map(literal).join(",") || "NULL";
+        execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], {
+          input: `BEGIN;
+            DELETE FROM cms_audit_events WHERE entity='post' AND entity_id IN (${postIds});
+            DELETE FROM posts WHERE id IN (${postIds});
+            DELETE FROM users WHERE email=${literal(credentials.email)};
+            COMMIT;`,
+          encoding: "utf8", timeout: 10000,
+        });
+      }
+    }
   });
 });

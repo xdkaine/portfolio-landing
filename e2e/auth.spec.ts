@@ -4,10 +4,8 @@ test.describe('Authentication & Turnstile', () => {
   test('should render the login form and Turnstile widget', async ({ page }) => {
     await page.goto('/v1/login');
 
-    // The login form should be visible
     await expect(page.locator('h1', { hasText: 'ACCESS' })).toBeVisible();
 
-    // The Turnstile widget label should be rendered
     await expect(page.locator('text=VERIFICATION')).toBeVisible();
   });
 
@@ -25,7 +23,6 @@ test.describe('Authentication & Turnstile', () => {
     }, { timeout: 10000 });
 
     // With the test Turnstile keys (1x...AA), Turnstile auto-passes instantly in the background.
-    // We can just click submit.
     await page.getByRole('button', { name: /authenticate/i }).click();
 
     // We should see an error message indicating invalid credentials, meaning Turnstile PASSED

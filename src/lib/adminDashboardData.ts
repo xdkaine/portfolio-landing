@@ -62,6 +62,12 @@ export interface Post {
   updatedAt?: string;
 }
 
+export interface AdminPost extends Post {
+  version: number;
+  deletedAt?: string | null;
+  hasUnpublishedChanges?: boolean;
+}
+
 export interface ContactMsg {
   id: string;
   name: string;
@@ -84,7 +90,7 @@ export interface LinkClickMetric {
 
 export interface AdminDashboardData {
   projects: Project[];
-  posts: Post[];
+  posts: AdminPost[];
   messages: ContactMsg[];
   settings: SiteSettings;
   linkClicks: LinkClickMetric[];
@@ -123,7 +129,7 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardData> {
 
   return {
     projects: Array.isArray(projectsPayload) ? projectsPayload as Project[] : [],
-    posts: Array.isArray(postsPayload) ? postsPayload as Post[] : [],
+    posts: Array.isArray(postsPayload) ? postsPayload as AdminPost[] : [],
     messages: Array.isArray(messagesPayload) ? messagesPayload as ContactMsg[] : [],
     settings:
       settingsPayload && typeof settingsPayload === "object"

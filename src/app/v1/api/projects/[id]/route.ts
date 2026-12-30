@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { uniqueConflictResponse } from "@/lib/uniqueConflict";
 import {
   deleteProject,
   getProjectByIdOrNumber,
@@ -40,6 +41,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
     return NextResponse.json(project);
   } catch (error) {
+    const conflict = uniqueConflictResponse(error);
+    if (conflict) return conflict;
     if (error instanceof ProjectCatalogError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }

@@ -265,23 +265,32 @@ export function missingImageAltCount(document: PostDocument | null): number {
   return count;
 }
 
-export function getPostHeadings(document: PostDocument | null): PostHeading[] {
-  const used = new Map<string, number>();
+export function indexPostHeadings(document: PostDocument | null) {
+  const headings = new Map<PostNode, PostHeading>();
+  const nextSuffix = new Map<string, number>();
 
-  const visit = (node: PostNode): PostHeading[] => {
-    if (node.type !== "heading") return (node.content ?? []).flatMap(visit);
+  const visit = (node: PostNode) => {
+    if (node.type !== "heading") {
+      node.content?.forEach(visit);
+      return;
+    }
     const text = nodeText(node).trim();
-    if (!text) return [];
-    const baseId = createPostSlug(text) || "section";
-    const occurrence = used.get(baseId) ?? 0;
-    used.set(baseId, occurrence + 1);
-    return [{
-      id: occurrence === 0 ? baseId : `${baseId}-${occurrence + 1}`,
-      level: Number(node.attrs?.level) || 2,
-      text,
-    }];
+    if (!text) return;
+
+    const base = createPostSlug(text) || "section";
+    let id = base;
+    let suffix = nextSuffix.get(base) ?? 2;
+    while (nextSuffix.has(id)) id = base + "-" + suffix++;
+    nextSuffix.set(base, suffix);
+    if (id !== base) nextSuffix.set(id, 2);
+    headings.set(node, { id, level: Number(node.attrs?.level) || 2, text });
   };
-  return (document?.content ?? []).flatMap(visit);
+  document?.content?.forEach(visit);
+  return headings;
+}
+
+export function getPostHeadings(document: PostDocument | null): PostHeading[] {
+  return Array.from(indexPostHeadings(document).values());
 }
 
 export function formatEditorialDate(value: Date | null | undefined): string {

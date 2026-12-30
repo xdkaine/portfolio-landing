@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Post } from "@/lib/adminDashboardData";
+import type { AdminPost } from "@/lib/adminDashboardData";
+import { useCmsConfirm } from "./CmsConfirm";
 
-type FilterStatus = "ALL" | Post["status"];
+type FilterStatus = "ALL" | "TRASH" | AdminPost["status"];
 
-const STATUS_STYLES: Record<Post["status"], string> = {
+const STATUS_STYLES: Record<AdminPost["status"], string> = {
   DRAFT: "text-status-progress border-status-progress/30",
   PUBLISHED: "text-status-live border-status-live/30",
   ARCHIVED: "text-steel border-iron",
@@ -17,9 +18,10 @@ export function AdminPostLibrary({
   posts,
   onRefresh,
 }: {
-  posts: Post[];
+  posts: AdminPost[];
   onRefresh: () => Promise<void>;
 }) {
+  const { confirm, confirmation } = useCmsConfirm();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<FilterStatus>("ALL");
@@ -28,7 +30,8 @@ export function AdminPostLibrary({
   const filteredPosts = useMemo(() => {
     const search = query.trim().toLowerCase();
     return posts.filter((post) => {
-      if (status !== "ALL" && post.status !== status) return false;
+      if ((status === "TRASH") !== Boolean(post.deletedAt)) return false;
+      if (status !== "ALL" && status !== "TRASH" && post.status !== status) return false;
       return !search ||
         post.title.toLowerCase().includes(search) ||
         post.slug.toLowerCase().includes(search) ||
@@ -37,45 +40,54 @@ export function AdminPostLibrary({
   }, [posts, query, status]);
 
   const createDraft = async () => {
+    if (busy) return;
     setBusy("new");
     setNotice("");
-    const response = await fetch("/v1/api/admin/posts", { method: "POST" });
-    if (!response.ok) {
-      setNotice("Failed to create a new draft.");
+    try {
+      const response = await fetch("/v1/api/admin/posts", { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok)
+        throw new Error(payload.error ?? "Draft creation failed.");
+      router.push(`/v1/admin/posts/${payload.id}`);
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Network error. Try again.",
+      );
       setBusy(null);
-      return;
     }
-    const post = await response.json() as Post;
-    router.push(`/v1/admin/posts/${post.id}`);
   };
 
-  const transition = async (post: Post, action: "publish" | "archive") => {
+  const transition = async (post: AdminPost, action: "publish" | "archive" | "trash" | "restore") => {
+    if (busy) return;
+    if (action === "trash" && !(await confirm({
+      title: "Move post to Trash?",
+      description: `"${post.title}" will leave the public site and can be restored as a draft.`,
+      confirmLabel: "Move to Trash",
+    }))) return;
     setBusy(post.id);
     setNotice("");
-    const response = await fetch(`/v1/api/admin/posts/${post.id}/${action}`, { method: "POST" });
-    const result = await response.json().catch(() => ({})) as { error?: string };
-    if (!response.ok) {
-      setNotice(result.error ?? `Failed to ${action} post.`);
-    } else {
+    try {
+      const suffix = action === "trash" ? "" : `/${action}`;
+      const response = await fetch(`/v1/api/admin/posts/${post.id}${suffix}`, {
+        method: action === "trash" ? "DELETE" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: post.version }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(result.error ?? `Failed to ${action} post.`);
+      }
       await onRefresh();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Network error. Try again.");
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
-  };
-
-  const deletePost = async (post: Post) => {
-    if (!window.confirm(`Delete "${post.title}"?`)) return;
-    setBusy(post.id);
-    const response = await fetch(`/v1/api/admin/posts/${post.id}`, { method: "DELETE" });
-    if (response.ok) {
-      await onRefresh();
-    } else {
-      setNotice("Failed to delete post.");
-    }
-    setBusy(null);
   };
 
   return (
     <div>
+      {confirmation}
       <div className="border border-iron bg-surface/30 p-4 md:p-5 mb-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
           <div>
@@ -84,7 +96,7 @@ export function AdminPostLibrary({
           </div>
           <button
             type="button"
-            disabled={busy === "new"}
+            disabled={!!busy}
             onClick={() => void createDraft()}
             className="text-[10px] tracking-[0.2em] text-ember border border-ember px-4 py-3 hover:bg-ember hover:text-void transition-colors disabled:opacity-50"
           >
@@ -100,10 +112,11 @@ export function AdminPostLibrary({
             className="bg-void border border-iron px-3 py-2 text-xs text-bone tracking-wider"
           />
           <div className="flex flex-wrap gap-2">
-            {(["ALL", "DRAFT", "PUBLISHED", "ARCHIVED"] as const).map((filter) => (
+            {(["ALL", "DRAFT", "PUBLISHED", "ARCHIVED", "TRASH"] as const).map((filter) => (
               <button
                 key={filter}
                 type="button"
+                aria-pressed={status === filter}
                 onClick={() => setStatus(filter)}
                 className={`text-[10px] tracking-[0.18em] border px-3 py-2 transition-colors ${
                   status === filter
@@ -137,8 +150,11 @@ export function AdminPostLibrary({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <span className={`text-[9px] tracking-[0.18em] border px-2 py-0.5 ${STATUS_STYLES[post.status]}`}>
-                  {post.status}
+                  {post.deletedAt ? "TRASH" : post.status}
                 </span>
+                {post.hasUnpublishedChanges && !post.deletedAt && (
+                  <span className="text-[9px] tracking-widest text-status-progress">Pending edits</span>
+                )}
                 {post.featured ? <span className="text-[9px] tracking-widest text-ember">FEATURED</span> : null}
                 {post.needsContent ? <span className="text-[9px] tracking-widest text-status-progress">NEEDS BODY</span> : null}
               </div>
@@ -147,15 +163,21 @@ export function AdminPostLibrary({
                 {post.date} / {post.readTime} / {post.slug}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Link href={`/v1/admin/posts/${post.id}`} className="post-action">EDIT</Link>
-              <Link href={`/v1/admin/posts/${post.id}/preview`} target="_blank" className="post-action">PREVIEW</Link>
-              {post.status === "PUBLISHED" ? (
-                <button className="post-action" disabled={busy === post.id} onClick={() => void transition(post, "archive")}>ARCHIVE</button>
+            <div className="flex flex-wrap items-center gap-2">
+              {post.deletedAt ? (
+                <button className="post-action" disabled={!!busy} onClick={() => void transition(post, "restore")}>Restore draft</button>
               ) : (
-                <button className="post-action text-ember" disabled={busy === post.id} onClick={() => void transition(post, "publish")}>PUBLISH</button>
+                <>
+                  <Link href={`/v1/admin/posts/${post.id}`} className="post-action">EDIT</Link>
+                  <Link href={`/v1/admin/posts/${post.id}/preview`} target="_blank" className="post-action">PREVIEW</Link>
+                  {post.status === "PUBLISHED" ? (
+                    <button className="post-action" disabled={!!busy} onClick={() => void transition(post, "archive")}>ARCHIVE</button>
+                  ) : (
+                    <button className="post-action text-ember" disabled={!!busy} onClick={() => void transition(post, "publish")}>PUBLISH</button>
+                  )}
+                  <button className="post-action hover:text-red-400" disabled={!!busy} onClick={() => void transition(post, "trash")}>Move to Trash</button>
+                </>
               )}
-              <button className="post-action hover:text-red-400" disabled={busy === post.id} onClick={() => void deletePost(post)}>DELETE</button>
             </div>
           </article>
         ))}

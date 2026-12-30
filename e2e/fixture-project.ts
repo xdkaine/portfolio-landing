@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
@@ -5,7 +6,7 @@ export const isDisposable = (baseURL?: string) => process.env.CI === "true" && b
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 function sql(baseURL: string | undefined, statement: string) {
   if (!isDisposable(baseURL)) throw new Error("Project fixtures require the exact disposable CI database.");
-  return execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: statement, encoding: "utf8", timeout: 10000 });
+  return execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: statement, encoding: "utf8", timeout: 10000 });
 }
 
 // Real data is never copied into CI. The known bookmark uses public project number 2.

@@ -247,15 +247,11 @@ test("project markdown strips active URL schemes", () => {
   );
 });
 
-test("all authenticated CMS mutations use the centralized admin guard", () => {
+test("project, settings and upload mutations use the centralized admin guard", () => {
   const routeFiles = [
     "src/app/v1/api/projects/route.ts",
     "src/app/v1/api/projects/[id]/route.ts",
     "src/app/v1/api/settings/route.ts",
-    "src/app/v1/api/admin/posts/route.ts",
-    "src/app/v1/api/admin/posts/[id]/route.ts",
-    "src/app/v1/api/admin/posts/[id]/publish/route.ts",
-    "src/app/v1/api/admin/posts/[id]/archive/route.ts",
     "src/app/v1/api/uploads/project-image/route.ts",
     "src/app/v1/api/uploads/post-image/route.ts",
   ];
@@ -267,5 +263,30 @@ test("all authenticated CMS mutations use the centralized admin guard", () => {
       /requireAdminMutation/,
       `${routeFile} must use requireAdminMutation`,
     );
+  }
+});
+
+test("each post handler checks admin access before reading or changing data", () => {
+  const routes = {
+    "route.ts": ["GET", "POST"],
+    "[id]/route.ts": ["GET", "PATCH", "DELETE"],
+    "[id]/publish/route.ts": ["POST"],
+    "[id]/archive/route.ts": ["POST"],
+    "[id]/restore/route.ts": ["POST"],
+    "[id]/revisions/route.ts": ["GET", "POST"],
+  };
+  for (const [file, methods] of Object.entries(routes)) {
+    const source = readFileSync(
+      path.join(process.cwd(), "src/app/v1/api/admin/posts", file),
+      "utf8",
+    );
+    for (const method of methods) {
+      const guard = method === "GET"
+        ? /^const denied = await requireAdminApi\(\);\s*if \(denied\) return denied;/
+        : /^const denied = await requireAdminMutation\(request\);\s*if \(denied\) return denied;/;
+      const handler = source.split("export async function " + method + "(")[1];
+      const body = handler?.split(/\)\s*\{/)[1]?.trimStart() ?? "";
+      assert.match(body, guard, file + " " + method + " must check admin access first");
+    }
   }
 });

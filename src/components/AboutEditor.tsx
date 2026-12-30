@@ -21,10 +21,6 @@ export function AboutEditor() {
     }).catch(() => { if (alive) setMessage("Couldn’t load About. Reload this page to try again."); });
     return () => { alive = false; };
   }, []);
-  useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
-    window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
   const update = <K extends keyof AboutContent>(key: K, value: AboutContent[K]) => { revision.current += 1; setContent(current => current ? { ...current, [key]: value } : current); setDirty(true); };
   if (!content) return <p className="text-ash" role="status">{message || "Loading About editor…"}</p>;
   const field = (label: string, key: Exclude<keyof AboutContent, "bodyJson" | "techGroups">) => <label className="block"><span className="editor-label">{label}</span><input className="editor-control" value={content[key]} onChange={event => update(key, event.target.value)} /></label>;

@@ -75,7 +75,6 @@ RUN apk add --no-cache libstdc++ libatomic && \
     mkdir -p /app/uploads/projects /app/uploads/posts && \
     chown -R nextjs:nodejs /app/uploads
 
-# Copy built assets
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
