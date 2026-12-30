@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { PostStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import {
@@ -17,6 +17,8 @@ import {
   type PostDocument,
 } from "@/lib/postContent";
 import { normalizeV1PublicUrl } from "@/lib/v1Path";
+
+import { CmsError, requireVersion } from "./cmsRules";
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_TITLE_LENGTH = 180;
@@ -86,10 +88,26 @@ export function toPublicPostSummary(post: PostRecord) {
   };
 }
 
+function workingRecord(post: PostRecord): PostRecord {
+  const snapshot = post.draftSnapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot))
+    return post;
+  return {
+    ...post,
+    ...snapshot,
+    publishedAt: post.publishedAt,
+    updatedAt: post.updatedAt,
+  } as PostRecord;
+}
+
 export function toAdminPostRecord(post: PostRecord) {
+  post = workingRecord(post);
   const document = bodyDocument(post);
   return {
     ...toPublicPostSummary(post),
+    version: post.version,
+    deletedAt: post.deletedAt?.toISOString() ?? null,
+    hasUnpublishedChanges: Boolean(post.draftSnapshot),
     content: post.content,
     bodyJson: document,
     status: post.status,
@@ -106,6 +124,7 @@ function publishedWhere(options: ListPostsOptions = {}) {
   return {
     status: PostStatus.PUBLISHED,
     published: true,
+    deletedAt: null,
     ...(tag ? { tags: { has: tag } } : {}),
     ...(query
       ? {
@@ -150,14 +169,23 @@ export async function getPublishedPostBySlug(slug: string) {
   const post = await prisma.post.findFirst({
     where: { slug, ...publishedWhere() },
   });
-  return post ? toAdminPostRecord(post) : null;
+  return post ? toAdminPostRecord({ ...post, draftSnapshot: null }) : null;
 }
 
 export async function listAdminPosts() {
   const posts = await prisma.post.findMany({
     orderBy: [{ updatedAt: "desc" }],
   });
-  return posts.map(toAdminPostRecord);
+  return posts.map((post) => {
+    const {
+      content: _content,
+      bodyJson: _body,
+      ...summary
+    } = toAdminPostRecord(post);
+    void _content;
+    void _body;
+    return summary;
+  });
 }
 
 export async function getAdminPostById(id: string) {
@@ -165,24 +193,35 @@ export async function getAdminPostById(id: string) {
   return post ? toAdminPostRecord(post) : null;
 }
 
-export async function createDraftPost() {
+export async function createDraftPost(actor = "Administrator") {
   const suffix = randomUUID().slice(0, 8);
-  const post = await prisma.post.create({
-    data: {
-      slug: `untitled-post-${suffix}`,
-      title: "UNTITLED BLOG POST",
-      excerpt: "",
-      content: null,
-      bodyJson: { type: "doc", content: [{ type: "paragraph" }] },
-      date: formatEditorialDate(new Date()),
-      readTime: "1 MIN",
-      tags: [],
-      status: PostStatus.DRAFT,
-      published: false,
-      featured: false,
-    },
+  return prisma.$transaction(async (tx) => {
+    const post = await tx.post.create({
+      data: {
+        slug: `untitled-post-${suffix}`,
+        title: "UNTITLED BLOG POST",
+        excerpt: "",
+        content: null,
+        bodyJson: { type: "doc", content: [{ type: "paragraph" }] },
+        date: formatEditorialDate(new Date()),
+        readTime: "1 MIN",
+        tags: [],
+        status: PostStatus.DRAFT,
+        published: false,
+        featured: false,
+      },
+    });
+    await tx.cmsAuditEvent.create({
+      data: {
+        actor,
+        action: "created",
+        entity: "post",
+        entityId: post.id,
+        summary: post.title,
+      },
+    });
+    return toAdminPostRecord(post);
   });
-  return toAdminPostRecord(post);
 }
 
 interface EditorialChanges {
@@ -228,23 +267,30 @@ function parseEditorialChanges(input: unknown): EditorialChanges {
   if ("bodyJson" in body) {
     const document = normalizePostDocument(body.bodyJson);
     if (!document) {
-      throw new PostEditorialError("Article body contains unsupported content", 400);
+      throw new PostEditorialError(
+        "Article body contains unsupported content",
+        400,
+      );
     }
     data.bodyJson = document;
   }
   if ("coverImage" in body) {
     if (body.coverImage === null || body.coverImage === "") {
       data.coverImage = null;
-    } else if (typeof body.coverImage === "string" && isSafePostMediaSource(body.coverImage.trim())) {
+    } else if (
+      typeof body.coverImage === "string" &&
+      isSafePostMediaSource(body.coverImage.trim())
+    ) {
       data.coverImage = normalizeV1PublicUrl(body.coverImage);
     } else {
       throw new PostEditorialError("Cover image URL is invalid", 400);
     }
   }
   if ("coverAlt" in body) {
-    data.coverAlt = typeof body.coverAlt === "string" && body.coverAlt.trim()
-      ? body.coverAlt.trim().slice(0, 240)
-      : null;
+    data.coverAlt =
+      typeof body.coverAlt === "string" && body.coverAlt.trim()
+        ? body.coverAlt.trim().slice(0, 240)
+        : null;
   }
   if (typeof body.featured === "boolean") data.featured = body.featured;
 
@@ -254,93 +300,309 @@ function parseEditorialChanges(input: unknown): EditorialChanges {
   return data;
 }
 
-export async function updateAdminPost(id: string, input: unknown) {
-  const current = await prisma.post.findUnique({ where: { id } });
-  if (!current) throw new PostEditorialError("Post not found", 404);
+export async function updateAdminPost(
+  id: string,
+  input: unknown,
+  actor = "Administrator",
+) {
+  const version = requireVersion(input);
+  return mutatePost(id, version, actor, "saved", (current) => {
+    const changes = parseEditorialChanges(input);
+    if (changes.slug && current.publishedAt && changes.slug !== current.slug) {
+      throw new PostEditorialError(
+        "A published post slug cannot be changed",
+        400,
+      );
+    }
 
-  const changes = parseEditorialChanges(input);
-  const expected = (input as Record<string, unknown>).expectedUpdatedAt;
-  if (expected !== undefined && expected !== current.updatedAt.toISOString()) throw new PostEditorialError("This post was edited elsewhere. Reload before saving to preserve those changes.", 409);
-  if (
-    changes.slug &&
-    current.publishedAt &&
-    changes.slug !== current.slug
-  ) {
-    throw new PostEditorialError("A published post slug cannot be changed", 400);
-  }
+    const document = changes.bodyJson ?? bodyDocument(current);
+    const nextContent: Prisma.PostUpdateManyMutationInput = {
+      readTime: calculatePostReadTime(
+        document,
+        changes.bodyJson ? null : current.content,
+        changes.excerpt ?? current.excerpt,
+      ),
+    };
+    if (changes.title !== undefined) nextContent.title = changes.title;
+    if (changes.slug !== undefined) nextContent.slug = changes.slug;
+    if (changes.excerpt !== undefined) nextContent.excerpt = changes.excerpt || (postDocumentText(document) || markdownText(current.content)).slice(0, MAX_EXCERPT_LENGTH);
+    if (changes.tags !== undefined) nextContent.tags = changes.tags;
+    if (changes.coverImage !== undefined)
+      nextContent.coverImage = changes.coverImage;
+    if (changes.coverAlt !== undefined) nextContent.coverAlt = changes.coverAlt;
+    if (changes.featured !== undefined) nextContent.featured = changes.featured;
+    if (changes.bodyJson !== undefined) {
+      nextContent.content = null;
+      nextContent.bodyJson =
+        changes.bodyJson as unknown as Prisma.InputJsonValue;
+    }
 
-  const document = changes.bodyJson ?? bodyDocument(current);
-  const nextContent: Prisma.PostUpdateInput = {
-    readTime: calculatePostReadTime(document, current.content, changes.excerpt ?? current.excerpt),
-  };
-  if (changes.title !== undefined) nextContent.title = changes.title;
-  if (changes.slug !== undefined) nextContent.slug = changes.slug;
-  if (changes.excerpt !== undefined) nextContent.excerpt = changes.excerpt || (postDocumentText(document) || markdownText(current.content)).slice(0, MAX_EXCERPT_LENGTH);
-  if (changes.tags !== undefined) nextContent.tags = changes.tags;
-  if (changes.coverImage !== undefined) nextContent.coverImage = changes.coverImage;
-  if (changes.coverAlt !== undefined) nextContent.coverAlt = changes.coverAlt;
-  if (changes.featured !== undefined) nextContent.featured = changes.featured;
-  if (changes.bodyJson !== undefined) {
-    nextContent.bodyJson = changes.bodyJson as unknown as Prisma.InputJsonValue;
-  }
-
-  const post = await prisma.$transaction(async tx => {
-    const result = await tx.post.updateMany({
-      where: { id, ...(expected !== undefined ? { updatedAt: current.updatedAt } : {}) }, data: nextContent,
-    });
-    if (!result.count) throw new PostEditorialError("This post was edited elsewhere. Reload before saving.", 409);
-    return tx.post.findUniqueOrThrow({ where: { id } });
+    if (current.status === PostStatus.PUBLISHED) {
+      return {
+        draftSnapshot: {
+          ...snapshotOf(current),
+          ...nextContent,
+        } as Prisma.InputJsonObject,
+      };
+    }
+    // Older archived rows can still carry pending edits in the snapshot.
+    return current.draftSnapshot
+      ? { ...materializeDraft(current), ...nextContent }
+      : nextContent;
   });
-  return toAdminPostRecord(post);
 }
 
 function validatePublishable(post: PostRecord): void {
   const document = bodyDocument(post);
-  if (!post.title.trim() || !post.slug.trim()) {
-    throw new PostEditorialError("A title is required before publishing", 400);
+  if (!post.title.trim() || !post.slug.trim() || !post.excerpt.trim()) {
+    throw new PostEditorialError(
+      "Title, slug, and excerpt are required before publishing",
+      400,
+    );
   }
   validateSlug(post.slug);
   if (!hasPostBody(document) && !post.content?.trim()) {
-    throw new PostEditorialError("Write article content before publishing", 400);
+    throw new PostEditorialError(
+      "Write article content before publishing",
+      400,
+    );
   }
   if (missingImageAltCount(document) > 0) {
-    throw new PostEditorialError("Every article image needs alt text before publishing", 400);
+    throw new PostEditorialError(
+      "Every article image needs alt text before publishing",
+      400,
+    );
   }
   if (post.coverImage && !post.coverAlt?.trim()) {
-    throw new PostEditorialError("The cover image needs alt text before publishing", 400);
+    throw new PostEditorialError(
+      "The cover image needs alt text before publishing",
+      400,
+    );
   }
 }
 
-export async function publishAdminPost(id: string) {
-  const current = await prisma.post.findUnique({ where: { id } });
-  if (!current) throw new PostEditorialError("Post not found", 404);
-  validatePublishable(current);
+function snapshotOf(post: PostRecord): Prisma.InputJsonObject {
+  const {
+    title,
+    slug,
+    excerpt,
+    content,
+    bodyJson,
+    tags,
+    coverImage,
+    coverAlt,
+    featured,
+    readTime,
+    date,
+    updatedAt,
+  } = post;
+  return JSON.parse(
+    JSON.stringify({
+      title,
+      slug,
+      excerpt,
+      content,
+      bodyJson,
+      tags,
+      coverImage,
+      coverAlt,
+      featured,
+      readTime,
+      date,
+      updatedAt,
+    }),
+  );
+}
 
-  const publishedAt = current.publishedAt ?? new Date();
-  const post = await prisma.post.update({
-    where: { id },
-    data: {
+async function mutatePost(
+  id: string,
+  version: number,
+  actor: string,
+  action: string,
+  change: (
+    current: PostRecord,
+  ) =>
+    | Prisma.PostUpdateManyMutationInput
+    | Promise<Prisma.PostUpdateManyMutationInput>,
+) {
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.post.findUnique({ where: { id } });
+    if (!current) throw new CmsError("Post not found", 404);
+    if (current.version !== version)
+      throw new CmsError(
+        "This post changed in another editor. Your changes have not overwritten it. Copy your work and reload the latest version.",
+        409,
+      );
+    if (current.deletedAt && action !== "restored")
+      throw new CmsError(
+        "Restore this post from Trash before editing it.",
+        409,
+      );
+    const data = await change(workingRecord(current));
+    const result = await tx.post.updateMany({
+      where: { id, version },
+      data: { ...data, version: { increment: 1 } },
+    });
+    if (result.count !== 1)
+      throw new CmsError(
+        "This post changed in another editor. Reload the latest version.",
+        409,
+      );
+    await tx.postRevision.upsert({
+      where: { postId_version: { postId: id, version } },
+      create: {
+        postId: id,
+        version,
+        snapshot: snapshotOf(workingRecord(current)),
+        actor,
+      },
+      update: {},
+    });
+    const post = await tx.post.findUniqueOrThrow({ where: { id } });
+    await tx.postRevision.create({
+      data: {
+        postId: id,
+        version: post.version,
+        snapshot: snapshotOf(workingRecord(post)),
+        actor,
+      },
+    });
+    // Keep the most recent 50 content versions. Audit history remains independent.
+    const excess = await tx.postRevision.findMany({
+      where: { postId: id },
+      orderBy: { version: "desc" },
+      skip: 50,
+      select: { id: true },
+    });
+    if (excess.length)
+      await tx.postRevision.deleteMany({
+        where: { id: { in: excess.map((row) => row.id) } },
+      });
+    await tx.cmsAuditEvent.create({
+      data: {
+        actor,
+        action,
+        entity: "post",
+        entityId: id,
+        summary: post.title.slice(0, 180),
+      },
+    });
+    return toAdminPostRecord(post);
+  });
+}
+
+function materializeDraft(current: PostRecord): Prisma.PostUpdateManyMutationInput {
+  return {
+    ...snapshotOf(current),
+    bodyJson:
+      current.bodyJson === null
+        ? Prisma.DbNull
+        : (current.bodyJson as Prisma.InputJsonValue),
+    updatedAt: new Date(),
+    draftSnapshot: Prisma.DbNull,
+  };
+}
+
+export async function publishAdminPost(
+  id: string,
+  version: number,
+  actor = "Administrator",
+) {
+  return mutatePost(id, version, actor, "published", (current) => {
+    validatePublishable(current);
+    const publishedAt = current.publishedAt ?? new Date();
+    return {
+      ...materializeDraft(current),
       status: PostStatus.PUBLISHED,
       published: true,
       publishedAt,
       date: formatEditorialDate(publishedAt),
-      readTime: calculatePostReadTime(bodyDocument(current), current.content, current.excerpt),
-      excerpt: current.excerpt.trim() || (postDocumentText(bodyDocument(current)) || markdownText(current.content)).slice(0, MAX_EXCERPT_LENGTH),
+      readTime: calculatePostReadTime(
+        bodyDocument(current),
+        current.content,
+        current.excerpt,
+      ),
+    } as Prisma.PostUpdateManyMutationInput;
+  });
+}
+export async function archiveAdminPost(
+  id: string,
+  version: number,
+  actor = "Administrator",
+) {
+  return mutatePost(id, version, actor, "archived", (current) => ({
+    ...(current.draftSnapshot ? materializeDraft(current) : {}),
+    status: PostStatus.ARCHIVED,
+    published: false,
+  }));
+}
+export async function deleteAdminPost(
+  id: string,
+  version: number,
+  actor = "Administrator",
+) {
+  return mutatePost(id, version, actor, "trashed", () => ({
+    status: PostStatus.ARCHIVED,
+    published: false,
+    deletedAt: new Date(),
+  }));
+}
+export async function restoreAdminPost(
+  id: string,
+  version: number,
+  actor = "Administrator",
+) {
+  return mutatePost(
+    id,
+    version,
+    actor,
+    "restored",
+    (current) => ({
+      ...materializeDraft(current),
+      deletedAt: null,
+      status: PostStatus.DRAFT,
+      published: false,
+    }),
+  );
+}
+export async function restorePostRevision(
+  id: string,
+  version: number,
+  revision: number,
+  actor = "Administrator",
+) {
+  return mutatePost(
+    id,
+    version,
+    actor,
+    "revision restored",
+    async (current) => {
+      const saved = await prisma.postRevision.findUnique({
+        where: { postId_version: { postId: id, version: revision } },
+      });
+      if (!saved) throw new CmsError("Revision not found", 404);
+      const snapshot = { ...(saved.snapshot as Prisma.InputJsonObject) };
+      // Older revisions store Markdown in content and explicitly record a null editor document.
+      if (snapshot.bodyJson === null) delete snapshot.bodyJson;
+      const changes = parseEditorialChanges(snapshot);
+      if (current.publishedAt && changes.slug !== current.slug)
+        changes.slug = current.slug;
+      const content = {
+        ...snapshotOf(current),
+        ...changes,
+        content: typeof snapshot.content === "string" ? snapshot.content : null,
+        bodyJson: changes.bodyJson ?? null,
+      };
+      if (current.status === PostStatus.PUBLISHED)
+        return { draftSnapshot: content as unknown as Prisma.InputJsonValue };
+      return {
+        ...changes,
+        content: content.content,
+        bodyJson: content.bodyJson ?? Prisma.DbNull,
+        draftSnapshot: Prisma.DbNull,
+      } as unknown as Prisma.PostUpdateManyMutationInput;
     },
-  });
-  return toAdminPostRecord(post);
-}
-
-export async function archiveAdminPost(id: string) {
-  const post = await prisma.post.update({
-    where: { id },
-    data: { status: PostStatus.ARCHIVED, published: false },
-  });
-  return toAdminPostRecord(post);
-}
-
-export async function deleteAdminPost(id: string) {
-  await prisma.post.delete({ where: { id } });
+  );
 }
 
 export async function getPostConnections(postId: string, tags: string[]) {

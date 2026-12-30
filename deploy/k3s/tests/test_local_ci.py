@@ -83,8 +83,17 @@ class LocalCITests(unittest.TestCase):
         if failure == 'lint':
             self.assertEqual(commands, [])
         else:
-            self.assertEqual(commands[0], ['up', '--build', '-d', '--wait'])
-            self.assertEqual(commands[1:-1], [['logs', '--tail=80']] if failure in ('up', 'test:e2e') else [])
+            expected_commands = [['up', '-d', '--wait', 'db']]
+            if failure != 'up':
+                expected_commands.append(['exec', '-T', 'db', 'createdb', '-U', 'xtomm', 'cms_test'])
+                self.assertIn(['npx', 'prisma', 'migrate', 'deploy'], calls)
+                self.assertIn(['npm', 'run', 'test:cms'], calls)
+                if failure != 'test:cms':
+                    self.assertLess(calls.index(['npm', 'run', 'test:cms']), calls.index(['npm', 'run', 'test:e2e']))
+                    expected_commands.append(['up', '--build', '-d', '--wait'])
+            if failure in ('up', 'test:cms', 'test:e2e'):
+                expected_commands.append(['logs', '--tail=80'])
+            self.assertEqual(commands[:-1], expected_commands)
             self.assertEqual(commands[-1], ['down', '--volumes'])
         expected = [] if failure in ('lint', 'down') or ownership not in ('nested', 'top') else [
             f'{project}-app:latest', f'{project}-db-setup:latest']
@@ -105,6 +114,6 @@ class LocalCITests(unittest.TestCase):
         self.exercise(ownership='conflict')
 
     def test_failure_cleanup_cannot_target_another_run_or_submit(self):
-        for failure in ('lint', 'up', 'test:e2e', 'down', 'build', 'deploy/k3s/package-local.py'):
+        for failure in ('lint', 'up', 'test:cms', 'test:e2e', 'down', 'build', 'deploy/k3s/package-local.py'):
             with self.subTest(failure=failure):
                 self.exercise(failure)

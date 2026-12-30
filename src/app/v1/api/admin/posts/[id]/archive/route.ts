@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { archiveAdminPost } from "@/lib/postEditorial";
 import { requireAdminMutation } from "@/lib/requestSecurity";
+import { cmsActor, cmsErrorResponse, readJson } from "@/lib/cmsServer";
+import { requireVersion } from "@/lib/cmsRules";
 
 export async function POST(
   request: Request,
@@ -8,11 +10,16 @@ export async function POST(
 ) {
   const denied = await requireAdminMutation(request);
   if (denied) return denied;
-
   try {
     const { id } = await params;
-    return NextResponse.json(await archiveAdminPost(id));
-  } catch {
-    return NextResponse.json({ error: "Failed to archive post" }, { status: 500 });
+    return NextResponse.json(
+      await archiveAdminPost(
+        id,
+        requireVersion(await readJson(request)),
+        await cmsActor(),
+      ),
+    );
+  } catch (error) {
+    return cmsErrorResponse(error);
   }
 }
