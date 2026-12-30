@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).parents[1] / 'local-ci.py'
 
 
 class LocalCITests(unittest.TestCase):
-    def exercise(self, failure=None, foreign=False):
+    def exercise(self, failure=None, ownership='nested'):
         calls = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -32,11 +32,20 @@ class LocalCITests(unittest.TestCase):
                 if list(args[:3]) == ['docker', 'image', 'inspect']:
                     project = os.environ['PORTFOLIO_CI_PROJECT']
                     service = args[3][len(project)+1:].split(':')[0]
-                    if foreign and service == 'app':
+                    if ownership == 'foreign' and service == 'app':
                         return subprocess.CompletedProcess(args, 1)
-                    labels = {'com.docker.compose.project': 'other' if foreign else project,
-                              'com.docker.compose.service': service}
-                    image = {'RepoTags': ['unrelated:keep', args[3]], 'Config': {'Labels': labels}}
+                    labels = {'dev.phao.ci.project': project, 'dev.phao.ci.service': service}
+                    builder = {'com.docker.compose.image.builder': 'classic'}
+                    top, nested = builder, labels
+                    if ownership == 'top':
+                        top, nested = labels, {}
+                    elif ownership == 'foreign':
+                        nested = {**labels, 'dev.phao.ci.project': 'other'}
+                    elif ownership == 'unlabeled':
+                        nested = {}
+                    elif ownership == 'conflict':
+                        top = {**labels, 'dev.phao.ci.service': 'other'}
+                    image = {'RepoTags': ['unrelated:keep', args[3]], 'Labels': top, 'Config': {'Labels': nested}}
                     return subprocess.CompletedProcess(args, 0, json.dumps([image]).encode())
                 if failure and failure in args:
                     raise subprocess.CalledProcessError(1, args)
@@ -77,7 +86,7 @@ class LocalCITests(unittest.TestCase):
             self.assertEqual(commands[0], ['up', '--build', '-d', '--wait'])
             self.assertEqual(commands[1:-1], [['logs', '--tail=80']] if failure in ('up', 'test:e2e') else [])
             self.assertEqual(commands[-1], ['down', '--volumes'])
-        expected = [] if failure in ('lint', 'down') or foreign else [
+        expected = [] if failure in ('lint', 'down') or ownership not in ('nested', 'top') else [
             f'{project}-app:latest', f'{project}-db-setup:latest']
         self.assertEqual(removed, expected)
         return project
@@ -86,7 +95,14 @@ class LocalCITests(unittest.TestCase):
         self.assertNotEqual(self.exercise(), self.exercise())
 
     def test_missing_or_foreign_images_are_never_removed(self):
-        self.exercise(foreign=True)
+        self.exercise(ownership='foreign')
+
+    def test_builder_label_alone_cannot_prove_image_ownership(self):
+        self.exercise(ownership='unlabeled')
+
+    def test_top_level_ownership_must_agree_with_any_nested_owner(self):
+        self.exercise(ownership='top')
+        self.exercise(ownership='conflict')
 
     def test_failure_cleanup_cannot_target_another_run_or_submit(self):
         for failure in ('lint', 'up', 'test:e2e', 'down', 'build', 'deploy/k3s/package-local.py'):

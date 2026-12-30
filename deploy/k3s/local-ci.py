@@ -12,12 +12,15 @@ def remove_test_images(project):
    print('No verified disposable image for',tag,flush=True)
    continue
   image,=json.loads(inspected.stdout)
-  labels=image.get('Labels') or (image.get('Config') or {}).get('Labels') or {}
-  owner=(labels.get('com.docker.compose.project'),labels.get('com.docker.compose.service'))
-  if owner!=(project,service):
+  # Docker and Podman may expose labels in different places. Require one consistent owner.
+  sources=(image.get('Labels') or {}, (image.get('Config') or {}).get('Labels') or {})
+  owners={(labels.get('dev.phao.ci.project'),labels.get('dev.phao.ci.service')) for labels in sources
+          if 'dev.phao.ci.project' in labels or 'dev.phao.ci.service' in labels}
+  if owners!={(project,service)}:
    print('Retaining image without matching Compose labels:',tag,flush=True)
    continue
   run('docker','image','rm','--no-prune',tag)
+  print('Removed disposable test tag',tag,flush=True)
 
 base=pathlib.Path('/srv/ci-artifacts')/key
 assert base.is_dir(),'CI artifact volume is required'

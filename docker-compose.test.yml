@@ -17,6 +17,9 @@ services:
       context: .
       dockerfile: Dockerfile
       target: prisma
+      labels:
+        dev.phao.ci.project: "${PORTFOLIO_CI_PROJECT:-local}"
+        dev.phao.ci.service: db-setup
     environment:
       DATABASE_URL: "postgresql://xtomm:testpassword@db:5432/portfolio?schema=public"
     command: ["npx", "prisma", "db", "push", "--accept-data-loss"]
@@ -30,6 +33,9 @@ services:
       context: .
       dockerfile: Dockerfile
       target: runner
+      labels:
+        dev.phao.ci.project: "${PORTFOLIO_CI_PROJECT:-local}"
+        dev.phao.ci.service: app
       args:
         NEXT_PUBLIC_SITE_URL: "https://127.0.0.1:18089"
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
