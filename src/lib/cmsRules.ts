@@ -28,6 +28,22 @@ export function requireVersion(input: unknown): number {
     );
   return version;
 }
+
+export function parseRevisionRestore(input: unknown) {
+  const revision =
+    input && typeof input === "object" && "revision" in input
+      ? input.revision
+      : undefined;
+  if (
+    typeof revision !== "number" ||
+    !Number.isInteger(revision) ||
+    revision < 1 ||
+    revision > 2_147_483_647
+  )
+    throw new CmsError("Choose a valid revision");
+  return { version: requireVersion(input), revision };
+}
+
 export const MESSAGE_STATUSES = [
   "NEW",
   "OPEN",

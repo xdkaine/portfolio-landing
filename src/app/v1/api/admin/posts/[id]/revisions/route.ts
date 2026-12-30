@@ -7,7 +7,7 @@ import {
   PRIVATE_API_HEADERS,
   readJson,
 } from "@/lib/cmsServer";
-import { CmsError, requireVersion } from "@/lib/cmsRules";
+import { parseRevisionRestore } from "@/lib/cmsRules";
 import { restorePostRevision } from "@/lib/postEditorial";
 type Context = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, { params }: Context) {
@@ -33,19 +33,9 @@ export async function POST(request: Request, { params }: Context) {
   if (denied) return denied;
   try {
     const { id } = await params;
-    const body = (await readJson(request)) as {
-      version?: unknown;
-      revision?: unknown;
-    };
-    if (!Number.isSafeInteger(body.revision) || Number(body.revision) < 1)
-      throw new CmsError("Choose a valid revision");
+    const { version, revision } = parseRevisionRestore(await readJson(request));
     return NextResponse.json(
-      await restorePostRevision(
-        id,
-        requireVersion(body),
-        Number(body.revision),
-        await cmsActor(),
-      ),
+      await restorePostRevision(id, version, revision, await cmsActor()),
     );
   } catch (error) {
     return cmsErrorResponse(error);
