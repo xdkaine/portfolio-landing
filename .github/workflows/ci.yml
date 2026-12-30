@@ -3,6 +3,11 @@ on:
   push:
     branches: [main, dev]
   workflow_dispatch:
+    inputs:
+      skip_validation_export:
+        description: Skip archive transfer on validation branches only (main and dev always export)
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -22,6 +27,7 @@ jobs:
       - name: Build, test and deploy on the VM
         env:
           LOCAL_CI_KEY: portfolio
+          SKIP_VALIDATION_EXPORT: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_validation_export }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://phao.dev' }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
         run: ${{ github.ref == 'refs/heads/main' && '/usr/local/bin/k3s-main-ci-job' || 'k3s-ci-job' }} python3 deploy/k3s/local-ci.py

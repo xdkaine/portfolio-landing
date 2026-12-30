@@ -25,13 +25,16 @@ def remove_test_images(project):
 base=pathlib.Path('/srv/ci-artifacts')/key
 assert base.is_dir(),'CI artifact volume is required'
 output=base/'releases'/branch/rev;output.mkdir(parents=True,exist_ok=True)
-link=base/'release'
-if link.is_symlink():link.unlink()
-assert not link.exists();link.symlink_to(output)
-local=pathlib.Path('release')
-if local.is_symlink():local.unlink()
-if local.exists():local.rmdir()
-local.symlink_to(output)
+deploy=branch in ('main','dev')
+skip_export=not deploy and os.environ.get('SKIP_VALIDATION_EXPORT')=='true'
+if not skip_export:
+ link=base/'release'
+ if link.is_symlink():link.unlink()
+ assert not link.exists();link.symlink_to(output)
+ local=pathlib.Path('release')
+ if local.is_symlink():local.unlink()
+ if local.exists():local.rmdir()
+ local.symlink_to(output)
 assert subprocess.check_output(['docker','info','--format','{{.Host.Security.Rootless}}']).strip()==b'true'
 assert shutil.disk_usage('/').free>10*1024**3,'Core disk reserve is required'
 os.environ.update({'CI':'true','DATABASE_URL':'postgresql://dummy:dummy@localhost:5432/dummy','JWT_SECRET':'ci-only-session-secret-0123456789abcdef','TURNSTILE_SITE_KEY':'ci-site-key','TURNSTILE_SECRET_KEY':'ci-secret-key','npm_config_cache':str(base/'npm-cache'),'PLAYWRIGHT_BROWSERS_PATH':str(base/'browsers'),'PLAYWRIGHT_TEST_BASE_URL':'https://127.0.0.1:18089'})
@@ -69,8 +72,13 @@ try:
   remove_test_images(project)
  for name,target in [('app','runner'),('migrate','migrate')]:
   run('docker','build','--target',target,'--build-arg','APP_REVISION='+rev,'--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),'--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),'-t','portfolio-'+name+':'+rev,'.')
- run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
- if branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
+ if skip_export:
+  # A validation must still build both final targets and resolve their tags.
+  run('docker','inspect','--type=image','--format={{.Id}}','portfolio-app:'+rev,'portfolio-migrate:'+rev)
+  print('Validation complete. Retaining reports without exporting release archives.',flush=True)
+ else:
+  run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
+  if deploy:run('python3','deploy/k3s/submit-local.py')
 finally:
  # Preserve browser evidence on the artifact volume even when a test fails.
  try:

@@ -12,7 +12,7 @@ SCRIPT = Path(__file__).parents[1] / 'local-ci.py'
 
 
 class LocalCITests(unittest.TestCase):
-    def exercise(self, failure=None, ownership='nested'):
+    def exercise(self, failure=None, ownership='nested', branch='main', skip='false'):
         calls = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -50,7 +50,7 @@ class LocalCITests(unittest.TestCase):
                 if failure and failure in args:
                     raise subprocess.CalledProcessError(1, args)
 
-            env = dict(GITHUB_SHA='a'*40, GITHUB_REF_NAME='main', NEXT_PUBLIC_SITE_URL='https://phao.dev', LOCAL_CI_KEY='portfolio')
+            env = dict(GITHUB_SHA='a'*40, GITHUB_REF_NAME=branch, SKIP_VALIDATION_EXPORT=skip, NEXT_PUBLIC_SITE_URL='https://phao.dev', LOCAL_CI_KEY='portfolio')
             with (patch.dict(os.environ, env), patch('pathlib.Path', side_effect=local_path),
                   patch.object(Path, 'symlink_to'), patch('shutil.disk_usage') as usage,
                   patch('subprocess.check_output', return_value=b'true'),
@@ -75,11 +75,21 @@ class LocalCITests(unittest.TestCase):
                 if args[2] != 'inspect':
                     self.assertEqual(args[:-1], ['docker', 'image', 'rm', '--no-prune'])
                     removed.append(args[-1])
+            elif args[:2] == ['docker', 'inspect']:
+                self.assertEqual(args[-2:], ['portfolio-app:' + 'a'*40, 'portfolio-migrate:' + 'a'*40])
             elif args[0] == 'docker':
                 self.assertEqual(args[1], 'build')
-                self.assertIn('NEXT_PUBLIC_SITE_URL=https://phao.dev', args)
+                expected_url = 'https://portfolio-dev.devops.home.phao.dev' if branch == 'dev' else 'https://phao.dev'
+                self.assertIn('NEXT_PUBLIC_SITE_URL=' + expected_url, args)
             self.assertNotIn('prune', args)
-        self.assertEqual(['python3', 'deploy/k3s/submit-local.py'] in calls, failure is None)
+        deploy = branch in ('main', 'dev')
+        self.assertEqual(['python3', 'deploy/k3s/submit-local.py'] in calls, deploy and not failure)
+        if not failure:
+            archive = deploy or skip != 'true'
+            self.assertEqual(any('deploy/k3s/package-local.py' in a for a in calls), archive)
+            self.assertEqual(any(a[:2] == ['docker', 'inspect'] for a in calls), not archive)
+            targets = [a[a.index('--target')+1] for a in calls if a[:2] == ['docker', 'build']]
+            self.assertEqual(targets, ['runner', 'migrate'])
         if failure == 'lint':
             self.assertEqual(commands, [])
         else:
@@ -99,6 +109,14 @@ class LocalCITests(unittest.TestCase):
             f'{project}-app:latest', f'{project}-db-setup:latest']
         self.assertEqual(removed, expected)
         return project
+
+    def test_archive_choice_only_applies_to_validation_branches(self):
+        for branch in ('main', 'dev', 'feature/validation'):
+            for skip in ('true', 'false', ''):
+                with self.subTest(branch=branch, skip=skip):
+                    self.exercise(branch=branch, skip=skip)
+        self.exercise(branch='feature/validation', skip='true', failure='build')
+        self.exercise(branch='feature/validation', skip='true', failure='inspect')
 
     def test_repeated_revision_uses_independent_disposable_projects(self):
         self.assertNotEqual(self.exercise(), self.exercise())
