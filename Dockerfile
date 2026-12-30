@@ -59,7 +59,7 @@ CMD ["./node_modules/.bin/prisma", "migrate", "deploy"]
 
 # ─── Stage 5: Production Web Runtime ──────────────────
 # Keep npm and its dependencies in the build stages. Match the builder's Alpine release.
-FROM alpine:3.24 AS runner
+FROM alpine:3.25 AS runner
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 
