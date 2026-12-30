@@ -154,17 +154,13 @@ test("nginx re-resolves the app service after container replacement", () => {
   assert.doesNotMatch(nginxConfig, /upstream\s+nextjs/);
 });
 
-
-
-
-
-
-
-
-
 test("container delivery uses the private local runner without publishing build artifacts", () => {
   assert.match(workflowConfig, /runs-on:\s*\[self-hosted, Linux, X64, portfolio-local\]/);
-  assert.match(workflowConfig, /k3s-ci-job python3 deploy\/k3s\/local-ci\.py/);
+  const deploy = workflowConfig.split(/\r?\n/).find(line => line.trimStart().startsWith("run:") && line.includes("local-ci.py"));
+  assert.equal(
+    deploy?.trim(),
+    "run: ${{ github.ref == 'refs/heads/main' && '/usr/local/bin/k3s-main-ci-job' || 'k3s-ci-job' }} python3 deploy/k3s/local-ci.py",
+  );
   assert.doesNotMatch(workflowConfig, /upload-artifact|build-push-action|gh release|packages:\s*write|cache-to:\s*type=gha/);
 });
 

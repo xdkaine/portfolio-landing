@@ -395,9 +395,9 @@ export default function ContactPage() {
                   MESSAGE SENT.
                 </p>
                 <p className="text-ash text-xs leading-relaxed mb-8">
-                  Your message has been logged. I&apos;ll get back to you within
-                  24 hours. In the meantime, feel free to explore the rest of
-                  the site.
+                  Your message has been logged. I&apos;ll get back to you within{" "}
+                  {settings.responseTimeHours} {Number(settings.responseTimeHours) === 1 ? "hour" : "hours"}.
+                  In the meantime, feel free to explore the rest of the site.
                 </p>
                 <button
                   onClick={() => {

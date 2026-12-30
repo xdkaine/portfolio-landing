@@ -24,4 +24,4 @@ jobs:
           LOCAL_CI_KEY: portfolio
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://phao.dev' }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
-        run: k3s-ci-job python3 deploy/k3s/local-ci.py
+        run: ${{ github.ref == 'refs/heads/main' && '/usr/local/bin/k3s-main-ci-job' || 'k3s-ci-job' }} python3 deploy/k3s/local-ci.py

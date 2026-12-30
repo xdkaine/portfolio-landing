@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
@@ -22,11 +23,7 @@ test("editor reloads the saved draft after preview Back navigation and retries f
     execFileSync(
       "docker",
       [
-        "compose",
-        "-p",
-        "portfolio-ci",
-        "-f",
-        "docker-compose.test.yml",
+        ...fixtureCompose(),
         "exec",
         "-T",
         "db",

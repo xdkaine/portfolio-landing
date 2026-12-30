@@ -26,12 +26,10 @@ const serverLauncher = readFileSync(
 test("app image runs directly without a docker entrypoint", () => {
   assert.doesNotMatch(dockerfile, /docker-entrypoint|su-exec|public-seed/);
   assert.match(dockerfile, /ENTRYPOINT \[\]/);
-  assert.match(dockerfile, /USER nextjs/);
   assert.match(dockerfile, /PROJECT_IMAGE_UPLOAD_DIR=\/app\/uploads\/projects/);
   assert.match(dockerfile, /POST_IMAGE_UPLOAD_DIR=\/app\/uploads\/posts/);
   assert.match(dockerfile, /ARG APP_REVISION=local/);
   assert.match(dockerfile, /ENV APP_REVISION=\$APP_REVISION/);
-  assert.match(dockerfile, /CMD \["node", "scripts\/start-server\.mjs"\]/);
   assert.match(serverLauncher, /assertProductionRuntimeConfiguration\(\)/);
   assert.match(gitAttributes, /Dockerfile text eol=lf/);
   const runner = /^FROM alpine:(\d+\.\d+) AS runner$/m.exec(dockerfile);

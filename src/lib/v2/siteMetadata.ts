@@ -48,16 +48,3 @@ export function createPublicPageMetadata({
     },
   };
 }
-
-export const PRIVATE_ROUTE_ROBOTS: Metadata["robots"] = {
-  index: false,
-  follow: false,
-  noarchive: true,
-  noimageindex: true,
-  googleBot: {
-    index: false,
-    follow: false,
-    noarchive: true,
-    noimageindex: true,
-  },
-};

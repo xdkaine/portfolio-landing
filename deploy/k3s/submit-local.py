@@ -8,6 +8,7 @@ assert not ready.exists(),'An earlier deployment is pending'
 data=json.loads(Path('release/release.json').read_text());data['branch']=branch
 request_id=uuid.uuid4().hex
 temp=outbox/'ready.tmp';temp.write_text(json.dumps({'descriptor':data,'requestId':request_id}));temp.replace(ready)
+print(f'Submitted {key} {branch} {rev} requestId={request_id}',flush=True)
 status=Path('/var/lib/k3s-local-ci')/(key+'-'+branch+'.json')
 for _ in range(240):
  if status.exists():

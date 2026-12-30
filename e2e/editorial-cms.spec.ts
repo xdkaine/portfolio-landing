@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -56,7 +57,7 @@ test.describe("Content authoring in the disposable stack", () => {
       Object.assign(credentials, JSON.parse(readFileSync(process.env.EDITORIAL_CREDENTIALS_FILE!, "utf8")));
       return;
     }
-    execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
+    execFileSync("docker", [...fixtureCompose(), "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
     bootstrapped = true;
   });
 
@@ -214,7 +215,7 @@ test.describe("Content authoring in the disposable stack", () => {
       // do not block the later navigation fixtures. Never run in a live preview.
       const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
       const projectIds = createdProjects.map(literal).join(",") || "NULL";
-      execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], {
+      execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], {
         input: `BEGIN;
           DELETE FROM site_settings WHERE key IN (SELECT 'project_case_' || number FROM projects WHERE id IN (${projectIds}));
           DELETE FROM projects WHERE id IN (${projectIds});

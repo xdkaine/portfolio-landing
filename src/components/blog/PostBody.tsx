@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  getPostHeadings,
+  indexPostHeadings,
   isSafeArticleHref,
   type PostDocument,
   type PostMark,
@@ -26,8 +26,7 @@ function markedText(text: ReactNode, marks: PostMark[] | undefined): ReactNode {
 }
 
 export function PostDocumentBody({ document, story = false, reveal = false }: { document: PostDocument; story?: boolean; reveal?: boolean }) {
-  const headings = getPostHeadings(document);
-  let headingIndex = 0;
+  const headings = indexPostHeadings(document);
 
   const renderNode = (node: PostNode, key: string): ReactNode => {
     const children = node.content?.map((child, index) => renderNode(child, `${key}-${index}`));
@@ -39,7 +38,7 @@ export function PostDocumentBody({ document, story = false, reveal = false }: { 
     if (node.type === "tableHeader") return <th key={key}>{children}</th>;
     if (node.type === "tableCell") return <td key={key}>{children}</td>;
     if (node.type === "heading") {
-      const heading = headings[headingIndex++];
+      const heading = headings.get(node);
       const level = Number(node.attrs?.level);
       if (level === 4) return <h4 id={heading?.id} key={key}>{children}</h4>;
       if (level === 3) return <h3 id={heading?.id} key={key}>{children}</h3>;

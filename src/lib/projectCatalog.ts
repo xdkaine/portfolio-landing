@@ -14,9 +14,9 @@ import {
 } from "@/lib/projectPresentation";
 import { validateProjectCaseStudyInput } from "@/lib/projectCaseStudy";
 import { prisma } from "@/lib/prisma";
+import { nextProjectNumber, PROJECT_NUMBER_REGEX } from "@/lib/projectNumber";
 
 type StoredProjectStatus = "LIVE" | "IN_PROGRESS" | "ARCHIVED";
-const PROJECT_NUMBER_REGEX = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_TITLE_LENGTH = 180;
 const MAX_DESCRIPTION_LENGTH = 5_000;
 const MAX_YEAR_LENGTH = 16;
@@ -138,13 +138,16 @@ function normalizeSortOrder(input: unknown): number | null {
 function parseCreateProjectInput(
   input: unknown,
   resolvedSortOrder: number,
-  generatedNumber: string,
+  generatedNumber: string | null,
 ): CreateProjectInput {
   const body =
     input && typeof input === "object"
       ? (input as Record<string, unknown>)
       : {};
   const number = typeof body.number === "string" && body.number.trim() ? body.number.trim() : generatedNumber;
+  if (number === null) {
+    throw new ProjectCatalogError("Automatic numbering exceeds 32 digits. Enter a project number manually.", 400);
+  }
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const description =
     typeof body.description === "string" ? body.description.trim() : "";
@@ -327,7 +330,7 @@ export async function createProject(input: unknown, actor = "Administrator") {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(734021)`;
     const numbers = await tx.project.findMany({ select: { number: true, sortOrder: true } });
-    const generatedNumber = String(Math.max(0, ...numbers.map(row => /^\d+$/.test(row.number) ? Number(row.number) : 0)) + 1);
+    const generatedNumber = nextProjectNumber(numbers);
     const data = parseCreateProjectInput(input, Math.max(-1, ...numbers.map(row => row.sortOrder)) + 1, generatedNumber);
     const project = await tx.project.create({
       data: {

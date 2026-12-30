@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
@@ -7,7 +8,7 @@ test("sitemap reflects live published content and removes unpublished URLs", asy
   test.setTimeout(60000);
   // Use the named disposable Compose database, never an environment DATABASE_URL.
   function sql(query: string) {
-    return execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: query, encoding: "utf8", timeout: 10000 });
+    return execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: query, encoding: "utf8", timeout: 10000 });
   }
   const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
   const id = randomUUID();

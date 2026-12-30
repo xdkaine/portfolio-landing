@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySession } from "./auth";
 import { CmsError } from "./cmsRules";
+import { uniqueConflictResponse } from "./uniqueConflict";
 
 export async function cmsActor() {
   const session = await verifySession();
@@ -46,16 +47,8 @@ export function cmsErrorResponse(error: unknown) {
       { status: (error as CmsError).status },
     );
   }
-  if (
-    error &&
-    typeof error === "object" &&
-    "code" in error &&
-    error.code === "P2002"
-  )
-    return NextResponse.json(
-      { error: "That URL slug is already in use. Choose a different slug." },
-      { status: 409 },
-    );
+  const conflict = uniqueConflictResponse(error);
+  if (conflict) return conflict;
   console.error(
     "CMS request failed",
     error instanceof Error ? error.name : "Unknown error",

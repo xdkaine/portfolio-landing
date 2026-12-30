@@ -71,8 +71,7 @@ function getReadDirectories(): string[] {
   ]
     .map((directory) =>
       path.resolve(/* turbopackIgnore: true */ directory),
-    )
-    .filter((directory, index, array) => array.indexOf(directory) === index);
+    );
   return [primaryDirectory, ...fallbackDirectories].filter(
     (directory, index, array) => array.indexOf(directory) === index,
   );

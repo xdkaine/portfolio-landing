@@ -39,17 +39,12 @@ function normalizeTiming(timing: AliasTypewriterTiming): AliasTypewriterTiming {
 }
 
 function getNextTick(stepMs: number, elapsedInSegment: number): number {
-  if (stepMs <= 0) {
-    return MIN_DELAY_MS;
-  }
-
   const remainder = elapsedInSegment % stepMs;
   const delay = remainder === 0 ? stepMs : stepMs - remainder;
   return Math.max(MIN_DELAY_MS, delay);
 }
 
 function getNormalizedElapsed(elapsedMs: number, cycleDurationMs: number): number {
-  if (cycleDurationMs <= 0) return 0;
   const wholeElapsed = Math.floor(elapsedMs);
   return ((wholeElapsed % cycleDurationMs) + cycleDurationMs) % cycleDurationMs;
 }
