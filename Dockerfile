@@ -37,6 +37,22 @@ ENV APP_REVISION=$APP_REVISION
 RUN npm run build
 
 # ─── Stage 4: Migration Tooling ───────────────────────
+# Keep only the CLI and its config loader in the migration image. Reuse
+# npm's cache and the musl engine fetched by Prisma for this exact lockfile.
+FROM prisma AS migration-deps
+WORKDIR /migration
+RUN node -e 'const fs = require("node:fs"), p = require("/app/package.json"); \
+    const {name, version, overrides} = p; \
+    delete overrides["@next/eslint-plugin-next"]; \
+    const dependencies = {prisma: p.devDependencies.prisma, dotenv: p.dependencies.dotenv}; \
+    fs.writeFileSync("package.json", JSON.stringify({name, version, private: true, dependencies, overrides}));' \
+    && cp /app/package-lock.json . \
+    && npm ci --offline --ignore-scripts --no-audit --no-fund \
+    && cp /app/node_modules/@prisma/engines/schema-engine-linux-* node_modules/@prisma/engines/ \
+    && test -x node_modules/.bin/prisma \
+    && test ! -e node_modules/next \
+    && test ! -e node_modules/playwright
+
 FROM node:26-alpine3.24 AS migrate
 WORKDIR /app
 
@@ -46,7 +62,7 @@ ENV NODE_ENV=production
 RUN addgroup -S -g 1001 nodejs && \
     adduser -S -u 1001 -G nodejs nextjs
 
-COPY --from=prisma --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=migration-deps --chown=nextjs:nodejs /migration/node_modules ./node_modules
 COPY --from=prisma --chown=nextjs:nodejs /app/src/generated ./src/generated
 COPY --from=deps --chown=nextjs:nodejs /app/tooling/next-root-glob ./tooling/next-root-glob
 COPY --chown=nextjs:nodejs package.json package-lock.json ./

@@ -56,6 +56,17 @@ test("build targets reuse dependencies and generate their own Prisma client", ()
   assert.match(scripts.build, /^prisma generate && next build/);
 });
 
+test("migration stage copies the offline Prisma install without web dependencies", () => {
+  const dependencies = dockerfile.split("FROM prisma AS migration-deps\n")[1]?.split("\nFROM ")[0];
+  assert.ok(dependencies);
+  assert.match(dependencies, /npm ci --offline --ignore-scripts/);
+  assert.match(dependencies, /cp \/app\/node_modules\/@prisma\/engines\/schema-engine-linux-\*/);
+  const stage = dockerfile.split(" AS migrate\n")[1]?.split("\nFROM ")[0];
+  assert.ok(stage);
+  assert.match(stage, /^COPY --from=migration-deps .* \/migration\/node_modules \.\/node_modules$/m);
+  assert.doesNotMatch(stage, /COPY --from=prisma .*\/node_modules/);
+});
+
 test("migration tooling is isolated from the web runtime", () => {
   const migrate = /^FROM node:26-alpine(\d+\.\d+) AS migrate$/m.exec(dockerfile);
   assert.ok(migrate, "migration stage must use Node 26 on Alpine");
