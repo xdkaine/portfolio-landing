@@ -41,7 +41,7 @@ test("editor reloads the saved draft after preview Back navigation and retries f
   expect(sql("SELECT current_database();").trim()).toBe("portfolio");
   try {
     sql(
-      `INSERT INTO users(id,email,password,name,role,updated_at) VALUES (${literal(userId)},${literal(userId + "@example.invalid")},'unused-disposable-fixture','CMS navigation fixture','ADMIN',now());`,
+      `INSERT INTO users(id,email,password,name,role,updated_at) VALUES (${literal(userId)},${literal(userId + "@example.invalid")},'unused-disposable-fixture',${literal(userId)},'ADMIN',now());`,
     );
     // This key belongs only to the checked-in disposable Compose test stack.
     // Never read production credentials or mint a production SSO session here.
@@ -93,6 +93,12 @@ test("editor reloads the saved draft after preview Back navigation and retries f
       },
     });
     expect(saved.ok()).toBeTruthy();
+    const activity = sql(
+      `SELECT DISTINCT action FROM cms_audit_events
+       WHERE actor=${literal(userId)} AND entity='post' AND entity_id=${literal(draft.id)}
+       ORDER BY action;`,
+    ).trim().split(/\r?\n/);
+    expect(activity).toEqual(expect.arrayContaining(["created", "saved"]));
     await page
       .getByRole("button", { name: "Preview saved draft", exact: true })
       .click();
@@ -132,8 +138,12 @@ test("editor reloads the saved draft after preview Back navigation and retries f
       page.getByRole("textbox", { name: "Post title", exact: true }),
     ).toHaveValue(title);
   } finally {
-    sql(
-      `DELETE FROM cms_audit_events WHERE actor=${literal(userId)}; ${postId ? `DELETE FROM posts WHERE id=${literal(postId)};` : ""} DELETE FROM users WHERE id=${literal(userId)};`,
-    );
+    const actor = literal(userId);
+    const cleanup = postId
+      ? `DELETE FROM cms_audit_events WHERE actor=${actor} AND entity='post' AND entity_id=${literal(postId)};
+         DELETE FROM posts WHERE id=${literal(postId)};`
+      : "";
+    sql(`${cleanup} DELETE FROM users WHERE id=${actor};`);
+    expect(sql(`SELECT count(*) FROM cms_audit_events WHERE actor=${actor};`).trim()).toBe("0");
   }
 });

@@ -404,7 +404,10 @@ export async function updateAdminPost(
         } as Prisma.InputJsonObject,
       };
     }
-    return { ...nextContent, draftSnapshot: Prisma.DbNull };
+    // Older archived rows can still carry pending edits in the snapshot.
+    return current.draftSnapshot
+      ? { ...materializeDraft(current), ...nextContent }
+      : nextContent;
   });
 }
 
@@ -547,6 +550,18 @@ async function mutatePost(
   });
 }
 
+function materializeDraft(current: PostRecord): Prisma.PostUpdateManyMutationInput {
+  return {
+    ...snapshotOf(current),
+    bodyJson:
+      current.bodyJson === null
+        ? Prisma.DbNull
+        : (current.bodyJson as Prisma.InputJsonValue),
+    updatedAt: new Date(),
+    draftSnapshot: Prisma.DbNull,
+  };
+}
+
 export async function publishAdminPost(
   id: string,
   version: number,
@@ -556,16 +571,10 @@ export async function publishAdminPost(
     validatePublishable(current);
     const publishedAt = current.publishedAt ?? new Date();
     return {
-      ...snapshotOf(current),
-      bodyJson:
-        current.bodyJson === null
-          ? Prisma.DbNull
-          : (current.bodyJson as Prisma.InputJsonValue),
-      updatedAt: new Date(),
+      ...materializeDraft(current),
       status: PostStatus.PUBLISHED,
       published: true,
       publishedAt,
-      draftSnapshot: Prisma.DbNull,
       date: formatEditorialDate(publishedAt),
       readTime: calculatePostReadTime(
         bodyDocument(current),
@@ -580,7 +589,8 @@ export async function archiveAdminPost(
   version: number,
   actor = "Administrator",
 ) {
-  return mutatePost(id, version, actor, "archived", () => ({
+  return mutatePost(id, version, actor, "archived", (current) => ({
+    ...(current.draftSnapshot ? materializeDraft(current) : {}),
     status: PostStatus.ARCHIVED,
     published: false,
   }));
@@ -606,19 +616,12 @@ export async function restoreAdminPost(
     version,
     actor,
     "restored",
-    (current) =>
-      ({
-        ...snapshotOf(current),
-        bodyJson:
-          current.bodyJson === null
-            ? Prisma.DbNull
-            : (current.bodyJson as Prisma.InputJsonValue),
-        updatedAt: new Date(),
-        deletedAt: null,
-        status: PostStatus.DRAFT,
-        published: false,
-        draftSnapshot: Prisma.DbNull,
-      }) as Prisma.PostUpdateManyMutationInput,
+    (current) => ({
+      ...materializeDraft(current),
+      deletedAt: null,
+      status: PostStatus.DRAFT,
+      published: false,
+    }),
   );
 }
 export async function restorePostRevision(
@@ -637,7 +640,9 @@ export async function restorePostRevision(
         where: { postId_version: { postId: id, version: revision } },
       });
       if (!saved) throw new CmsError("Revision not found", 404);
-      const snapshot = saved.snapshot as Prisma.InputJsonObject;
+      const snapshot = { ...(saved.snapshot as Prisma.InputJsonObject) };
+      // Older revisions store Markdown in content and explicitly record a null editor document.
+      if (snapshot.bodyJson === null) delete snapshot.bodyJson;
       const changes = parseEditorialChanges(snapshot);
       if (current.publishedAt && changes.slug !== current.slug)
         changes.slug = current.slug;

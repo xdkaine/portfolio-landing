@@ -14,6 +14,8 @@ import {
   createDraftPost,
   updateAdminPost,
   publishAdminPost,
+  archiveAdminPost,
+  getAdminPostById,
   getPostConnections,
   getPublishedPostBySlug,
   listPublishedPosts,
@@ -47,6 +49,9 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
   const projectIds: string[] = [];
   const messageIds: string[] = [];
   t.after(async () => {
+    await prisma.cmsAuditEvent.deleteMany({
+      where: { actor: marker, entity: "post", entityId: { in: postIds } },
+    });
     await prisma.post.deleteMany({ where: { id: { in: postIds } } });
     await prisma.project.deleteMany({ where: { id: { in: projectIds } } });
     await prisma.contactMessage.deleteMany({
@@ -199,6 +204,94 @@ test("CMS database workflows preserve publication, concurrency and recovery cont
       );
     },
   );
+  await t.test("Markdown-only revisions restore as drafts without replacing a live article", async () => {
+    const slug = marker + "-legacy";
+    const markdown = "## Heading\n\nOriginal **Markdown**.";
+    const legacy = await prisma.post.create({
+      data: {
+        slug, title: "Legacy", excerpt: "Summary", content: markdown, tags: [],
+        date: "2026.01.01", readTime: "1 MIN", status: "DRAFT", published: false,
+      },
+    });
+    postIds.push(legacy.id);
+    const bodyJson = { type: "doc", content: [
+      { type: "paragraph", content: [{ type: "text", text: "Replacement" }] },
+    ] };
+    const changed = await updateAdminPost(legacy.id, { version: legacy.version, bodyJson }, marker);
+    const restored = await restorePostRevision(legacy.id, changed.version, legacy.version, marker);
+    assert.equal(restored.content, markdown);
+    assert.equal(restored.bodyJson, null);
+    await assert.rejects(updateAdminPost(legacy.id, { version: restored.version, bodyJson: null }, marker), { status: 400 });
+    const replacement = await updateAdminPost(legacy.id, { version: restored.version, bodyJson }, marker);
+    const published = await publishAdminPost(legacy.id, replacement.version, marker);
+    const draft = await restorePostRevision(legacy.id, published.version, legacy.version, marker);
+    assert.equal(draft.content, markdown);
+    assert.equal(draft.hasUnpublishedChanges, true);
+    assert.equal(draft.bodyJson, null);
+    const publishedCopy = await getPublishedPostBySlug(slug);
+    assert.equal(publishedCopy?.content, null);
+    assert.deepEqual(publishedCopy?.bodyJson, replacement.bodyJson);
+    const live = await publishAdminPost(legacy.id, draft.version, marker);
+    assert.equal((await getPublishedPostBySlug(slug))?.content, markdown);
+    await deleteAdminPost(legacy.id, live.version, marker);
+  });
+
+  await t.test("a partial save after archiving retains unpublished edits", async () => {
+    const draft = await createDraftPost(marker);
+    postIds.push(draft.id);
+    const slug = marker + "-archived";
+    const saved = await updateAdminPost(draft.id, {
+      version: draft.version, slug, title: "Original", excerpt: "Summary",
+      bodyJson: { type: "doc", content: [
+        { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+      ] },
+    }, marker);
+    const live = await publishAdminPost(draft.id, saved.version, marker);
+    const edited = await updateAdminPost(draft.id, {
+      version: live.version, title: "Working title", tags: ["NEW"],
+    }, marker);
+    assert.equal((await getPublishedPostBySlug(slug))?.title, "Original");
+    const archived = await archiveAdminPost(draft.id, edited.version, marker);
+    assert.equal(archived.hasUnpublishedChanges, false);
+    const stored = await prisma.post.findUniqueOrThrow({ where: { id: draft.id } });
+    assert.equal(stored.title, "Working title");
+    assert.deepEqual(stored.tags, ["NEW"]);
+    assert.equal(stored.status, "ARCHIVED");
+    assert.equal(stored.draftSnapshot, null);
+    assert.equal(await getPublishedPostBySlug(slug), null);
+    const partial = await updateAdminPost(draft.id, {
+      version: archived.version, excerpt: "Revised summary",
+    }, marker);
+    assert.equal((await getAdminPostById(draft.id))?.title, "Working title");
+    const republished = await publishAdminPost(draft.id, partial.version, marker);
+    const visible = await getPublishedPostBySlug(slug);
+    assert.equal(visible?.title, "Working title");
+    assert.deepEqual(visible?.tags, ["NEW"]);
+    assert.equal(visible?.excerpt, "Revised summary");
+    await deleteAdminPost(draft.id, republished.version, marker);
+  });
+
+  await t.test("a partial save materializes pending edits on posts archived by older releases", async () => {
+    const archived = await prisma.post.create({
+      data: {
+        slug: marker + "-old-archive", title: "Original", excerpt: "Summary",
+        content: "Article", tags: ["OLD"], date: "2026.01.01", readTime: "1 MIN",
+        status: "ARCHIVED", published: false, publishedAt: new Date(),
+        draftSnapshot: { title: "Pending title", tags: ["PENDING"] },
+      },
+    });
+    postIds.push(archived.id);
+    await updateAdminPost(archived.id, {
+      version: archived.version, excerpt: "New excerpt",
+    }, marker);
+    const stored = await prisma.post.findUniqueOrThrow({ where: { id: archived.id } });
+    assert.equal(stored.title, "Pending title");
+    assert.deepEqual(stored.tags, ["PENDING"]);
+    assert.equal(stored.excerpt, "New excerpt");
+    assert.equal(stored.draftSnapshot, null);
+    assert.equal(stored.status, "ARCHIVED");
+  });
+
   await t.test("home previews use the first four published posts and full total", async () => {
     const publishedAt = new Date();
     const fixtures = Array.from({ length: 7 }, (_, i) => ({
