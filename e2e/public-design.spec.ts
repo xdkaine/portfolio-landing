@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
@@ -14,7 +15,7 @@ function disposableSql(baseURL: string | undefined, sql: string) {
     throw new Error("Design fixtures require the exact disposable CI Compose stack.");
   }
   return execFileSync("docker", [
-    "compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml",
+    ...fixtureCompose(),
     "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio",
   ], { input: sql, encoding: "utf8", timeout: 10000 });
 }

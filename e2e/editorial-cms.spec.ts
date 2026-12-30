@@ -1,3 +1,4 @@
+import { fixtureCompose } from "./fixture-compose";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -56,7 +57,7 @@ test.describe("Content authoring in the disposable stack", () => {
       Object.assign(credentials, JSON.parse(readFileSync(process.env.EDITORIAL_CREDENTIALS_FILE!, "utf8")));
       return;
     }
-    execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
+    execFileSync("docker", [...fixtureCompose(), "run", "--rm", "--no-deps", "-e", "ALLOW_ADMIN_BOOTSTRAP=true", "-e", "ALLOW_DEMO_SEED=false", "-e", `BOOTSTRAP_ADMIN_EMAIL=${credentials.email}`, "-e", "BOOTSTRAP_ADMIN_PASSWORD", "db-setup", "npx", "tsx", "prisma/seed.ts"], { env: { ...process.env, BOOTSTRAP_ADMIN_PASSWORD: credentials.password }, stdio: "pipe", timeout: 60000 });
     bootstrapped = true;
   });
 
@@ -200,6 +201,6 @@ test.describe("Content authoring in the disposable stack", () => {
       for (const id of createdPosts) await page.request.delete(`/v1/api/admin/posts/${id}`);
       for (const id of createdProjects) await page.request.delete(`/v1/api/projects/${id}`);
     } finally { await page.close(); }
-    if (bootstrapped) execFileSync("docker", ["compose", "-p", "portfolio-ci", "-f", "docker-compose.test.yml", "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: `DELETE FROM users WHERE email='${credentials.email}';`, encoding: "utf8", timeout: 10000 });
+    if (bootstrapped) execFileSync("docker", [...fixtureCompose(), "exec", "-T", "db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "xtomm", "-d", "portfolio"], { input: `DELETE FROM users WHERE email='${credentials.email}';`, encoding: "utf8", timeout: 10000 });
   });
 });
