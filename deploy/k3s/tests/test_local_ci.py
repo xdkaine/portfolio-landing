@@ -80,6 +80,15 @@ class LocalCITests(unittest.TestCase):
                 self.assertIn('NEXT_PUBLIC_SITE_URL=https://portfolio-dev.devops.home.phao.dev', args)
             self.assertNotIn('prune', args)
         self.assertEqual(['python3', 'deploy/k3s/submit-local.py'] in calls, failure is None)
+        # The browser fixtures must be down before copying the migration layer.
+        builds = [(i, a[a.index('--target') + 1]) for i, a in enumerate(calls) if a[:2] == ['docker', 'build']]
+        if not failure or failure in ('deploy/k3s/package-local.py', 'portfolio-migrate:' + 'a'*40):
+            self.assertEqual([target for _, target in builds], ['runner', 'migrate'])
+            down = calls.index([*compose, 'down', '--volumes'])
+            self.assertLess(builds[0][0], down)
+            self.assertLess(down, builds[1][0])
+        else:
+            self.assertNotIn('migrate', [target for _, target in builds])
         if failure == 'lint':
             self.assertEqual(commands, [])
         else:
@@ -114,6 +123,6 @@ class LocalCITests(unittest.TestCase):
         self.exercise(ownership='conflict')
 
     def test_failure_cleanup_cannot_target_another_run_or_submit(self):
-        for failure in ('lint', 'up', 'test:cms', 'test:e2e', 'down', 'build', 'deploy/k3s/package-local.py'):
+        for failure in ('lint', 'up', 'test:cms', 'test:e2e', 'down', 'build', 'portfolio-migrate:' + 'a'*40, 'deploy/k3s/package-local.py'):
             with self.subTest(failure=failure):
                 self.exercise(failure)
