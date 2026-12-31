@@ -59,19 +59,18 @@ try:
  run('python3','-m','unittest','discover','-s','deploy/k3s/tests','-v')
  run('npm','audit','--audit-level=high')
 
- def build_release():
+ def build_release(name, target):
   limits = ['--cpu-period=100000','--cpu-quota=300000','--memory=8g'] if branch=='dev' else []
-  for name,target in [('app','runner'),('migrate','migrate')]:
-   run('docker','build','--target',target,*limits,'--build-arg','APP_REVISION='+rev,
-       '--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),
-       '--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),
-       '-t','portfolio-'+name+':'+rev,'.')
+  run('docker','build','--target',target,*limits,'--build-arg','APP_REVISION='+rev,
+      '--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),
+      '--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),
+      '-t','portfolio-'+name+':'+rev,'.')
 
  def browser():
   run('npx','playwright','install','chromium')
   run('npm','run','test:e2e')
 
- images = None
+ app_image = None
  try:
   run(*compose,'up','-d','--wait','db')
   run(*compose,'exec','-T','db','createdb','-U','xtomm','cms_test')
@@ -81,9 +80,10 @@ try:
   run('npm','run','test:cms',env=cms_env)
   run(*compose,'up','--build','-d','--wait')
   if branch=='dev':
-   # The browser uses the test site. Join the release build before cleanup.
+   # Only the app can overlap Playwright. The large migration layer copy
+   # competes with the browser's disposable Compose database commands.
    with ThreadPoolExecutor(max_workers=1) as pool:
-    images = pool.submit(build_release)
+    app_image = pool.submit(build_release, 'app', 'runner')
     browser()
   else:
    browser()
@@ -93,10 +93,11 @@ try:
  finally:
   run(*compose,'down','--volumes')
   remove_test_images(project)
- if images is None:
-  build_release()
+ if app_image is None:
+  build_release('app', 'runner')
  else:
-  images.result()
+  app_image.result()
+ build_release('migrate', 'migrate')
  run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
  if branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
 finally:
