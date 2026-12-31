@@ -131,11 +131,27 @@ test("nginx re-resolves the app service after container replacement", () => {
 
 test("container delivery uses the private local runner without publishing build artifacts", () => {
   assert.match(workflowConfig, /runs-on:\s*\[self-hosted, Linux, X64, portfolio-local\]/);
-  const deploy = workflowConfig.split(/\r?\n/).find(line => line.trimStart().startsWith("run:") && line.includes("local-ci.py"));
-  assert.equal(
-    deploy?.trim(),
-    "run: ${{ github.ref == 'refs/heads/dev' && '/usr/local/bin/k3s-dev-ci-job' || 'k3s-ci-job' }} python3 deploy/k3s/local-ci.py",
+  const deploy = workflowConfig.split(/\r?\n/).map(line => line.trim());
+  const run = deploy.indexOf("run: |");
+  assert.notEqual(run, -1);
+  assert.deepEqual(deploy.slice(run + 1, run + 6), [
+    'if [ "$GITHUB_REF" = refs/heads/dev ]; then',
+    "python3 deploy/k3s/dev_queue.py",
+    "else",
+    "k3s-ci-job python3 deploy/k3s/local-ci.py",
+    "fi",
+  ]);
+
+  const driver = readFileSync(
+    path.join(process.cwd(), "deploy", "k3s", "dev_queue.py"),
+    "utf8",
   );
+  assert.match(driver, /^WRAPPER = "\/usr\/local\/bin\/k3s-dev-ci-job"$/m);
+  assert.match(driver, /^STAGES = \("install", "checks", "release"\)$/m);
+  assert.match(driver, /^ROOT = "deploy\/k3s\/"$/m);
+  assert.ok(driver.includes(
+    'subprocess.run([WRAPPER, "python3", ROOT + "local-ci.py", "--stage", stage], check=True)',
+  ));
   assert.doesNotMatch(workflowConfig, /upload-artifact|build-push-action|gh release|packages:\s*write|cache-to:\s*type=gha/);
 });
 
