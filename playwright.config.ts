@@ -1,5 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// Only split the disposable dev suite. Auth, CMS fixtures, performance and
+// screenshots run first on one worker. New spec files default to that group.
+const splitDevSuite =
+  process.env.CI === 'true' &&
+  process.env.GITHUB_REPOSITORY === 'xdkaine/portfolio-landing' &&
+  process.env.GITHUB_REF === 'refs/heads/dev' &&
+  process.env.GITHUB_REF_NAME === 'dev' &&
+  process.env.LOCAL_CI_KEY === 'portfolio' &&
+  /^portfolio-ci-[0-9a-f]{32}$/.test(process.env.PORTFOLIO_CI_PROJECT ?? '') &&
+  process.env.PLAYWRIGHT_TEST_BASE_URL === 'https://127.0.0.1:18089';
+
+const publicPages = /[/\\]e2e[/\\](?:about-layout|accessibility|directional-motion|home-motion|homepage-seo|page-transitions|scroll-motion)\.spec\.ts$/;
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -9,8 +22,7 @@ export default defineConfig({
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  workers: splitDevSuite ? 2 : process.env.CI ? 1 : undefined,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [
     ['list'],
@@ -52,7 +64,14 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      ...(splitDevSuite ? { workers: 1, testIgnore: publicPages } : {}),
     },
+    ...(splitDevSuite ? [{
+      name: 'public-pages',
+      dependencies: ['chromium'],
+      testMatch: publicPages,
+      use: { ...devices['Desktop Chrome'] },
+    }] : []),
     // We stick to Chromium for now if relying entirely on V8 Coverage,
     // as Firefox and Webkit do not emit native V8 coverage.
   ],
