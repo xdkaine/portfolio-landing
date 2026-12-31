@@ -4,7 +4,7 @@ Verified 23 October 2026. Production `https://phao.dev` runs in namespace `portf
 
 ## Delivery
 
-GitHub Actions schedules builds on the dedicated, unprivileged `portfolio-local` VM runner. The shared build queue serializes work. The `main` workflow deploys production; the `dev` branch carries the separate private-development pipeline. Other manual branches validate only. CI retains its type, lint, unit, helper, dependency audit and browser gates.
+GitHub Actions schedules builds on the dedicated, unprivileged `portfolio-local` VM runner. The shared build queue serializes work. The `main` workflow deploys production; the `dev` branch carries the separate private-development pipeline. Other manual branches validate only. On those branches, manual runs build and inspect both final images and retain browser reports. Clear `skip_validation_export` to also retain the two image archives and checksums on NFS. The setting has no effect on `main` or `dev`. CI retains its type, lint, unit, helper, dependency audit and browser gates.
 
 Tested runtime/migration images and checksum metadata remain under `/srv/ci-artifacts/portfolio/releases/<branch>/<revision>` on NFS. No image, GitHub Release, Actions artifact or build cache is published. Temporary image/context and verified-import staging use guarded `/var/lib/k3s-ci-staging`; other cache/workspace mounts are separately managed.
 
