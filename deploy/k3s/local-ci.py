@@ -1,8 +1,16 @@
 """Run local regression gates and retain deployment packages on the artifact volume."""
 from concurrent.futures import ThreadPoolExecutor
 import json,pathlib,os,subprocess,shutil,tempfile,uuid
+import sys
 key=os.environ['LOCAL_CI_KEY'];rev=os.environ['GITHUB_SHA'];branch=os.environ['GITHUB_REF_NAME']
 def run(*a,**kw):subprocess.run(a,check=True,**kw)
+
+# A plain invocation remains the full single-slot pipeline.
+stage = None
+if __name__ == '__main__' and sys.argv[1:]:
+ from dev_queue import stage_name
+ stage = stage_name(sys.argv[1:])
+
 
 def remove_test_images(project):
  # A single image may have several tags. Never remove by ID or by the first alias.
@@ -25,28 +33,25 @@ def remove_test_images(project):
 
 base=pathlib.Path('/srv/ci-artifacts')/key
 assert base.is_dir(),'CI artifact volume is required'
-output=base/'releases'/branch/rev;output.mkdir(parents=True,exist_ok=True)
-link=base/'release'
-if link.is_symlink():link.unlink()
-assert not link.exists();link.symlink_to(output)
-local=pathlib.Path('release')
-if local.is_symlink():local.unlink()
-if local.exists():local.rmdir()
-local.symlink_to(output)
+if stage in (None, 'release'):
+ output=base/'releases'/branch/rev;output.mkdir(parents=True,exist_ok=True)
+ link=base/'release'
+ if link.is_symlink():link.unlink()
+ assert not link.exists();link.symlink_to(output)
+ local=pathlib.Path('release')
+ if local.is_symlink():local.unlink()
+ if local.exists():local.rmdir()
+ local.symlink_to(output)
 assert subprocess.check_output(['docker','info','--format','{{.Host.Security.Rootless}}']).strip()==b'true'
 assert shutil.disk_usage('/').free>10*1024**3,'Core disk reserve is required'
 os.environ.update({'CI':'true','DATABASE_URL':'postgresql://dummy:dummy@localhost:5432/dummy','JWT_SECRET':'ci-only-session-secret-0123456789abcdef','TURNSTILE_SITE_KEY':'ci-site-key','TURNSTILE_SECRET_KEY':'ci-secret-key','npm_config_cache':str(base/'npm-cache'),'PLAYWRIGHT_BROWSERS_PATH':str(base/'browsers'),'PLAYWRIGHT_TEST_BASE_URL':'https://127.0.0.1:18089'})
 if branch=='dev':os.environ.update({'NEXT_PUBLIC_SITE_URL':'https://portfolio-dev.devops.home.phao.dev','NEXT_PUBLIC_TURNSTILE_SITE_KEY':'1x00000000000000000000AA'})
-# All SQL fixtures and cleanup use this attempt's disposable project.
-project='portfolio-ci-'+uuid.uuid4().hex
-os.environ['PORTFOLIO_CI_PROJECT']=project
-compose=['docker','compose','-p',project,'-f','docker-compose.test.yml']
-tls=tempfile.TemporaryDirectory(prefix='portfolio-ci-tls-')
-os.environ['PORTFOLIO_CI_TLS_DIR']=tls.name
-try:
- run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost','-keyout',tls.name+'/key.pem','-out',tls.name+'/cert.pem',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
- pathlib.Path(tls.name+'/key.pem').chmod(0o600)
+if stage == 'install':
+ run('python3','deploy/k3s/test_dev_queue.py')
  run('npm','ci')
+ sys.exit(0)
+
+def checks():
  if branch=='dev':
   with ThreadPoolExecutor(max_workers=1) as pool:
    types = pool.submit(run, 'npx', 'tsc', '--noEmit')
@@ -58,6 +63,21 @@ try:
  run('npm','test')
  run('python3','-m','unittest','discover','-s','deploy/k3s/tests','-v')
  run('npm','audit','--audit-level=high')
+if stage == 'checks':
+ checks()
+ sys.exit(0)
+# All SQL fixtures and cleanup use this attempt's disposable project.
+project='portfolio-ci-'+uuid.uuid4().hex
+os.environ['PORTFOLIO_CI_PROJECT']=project
+compose=['docker','compose','-p',project,'-f','docker-compose.test.yml']
+tls=tempfile.TemporaryDirectory(prefix='portfolio-ci-tls-')
+os.environ['PORTFOLIO_CI_TLS_DIR']=tls.name
+try:
+ run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost','-keyout',tls.name+'/key.pem','-out',tls.name+'/cert.pem',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ pathlib.Path(tls.name+'/key.pem').chmod(0o600)
+ if stage is None:
+  run('npm','ci')
+  checks()
 
  def build_release(name, target):
   limits = ['--cpu-period=100000','--cpu-quota=300000','--memory=8g'] if branch=='dev' else []
@@ -99,7 +119,7 @@ try:
   app_image.result()
  build_release('migrate', 'migrate')
  run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
- if branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
+ if stage is None and branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
 finally:
  # Preserve browser evidence on the artifact volume even when a test fails.
  try:
