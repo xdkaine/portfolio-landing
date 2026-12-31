@@ -1,4 +1,5 @@
 """Run local regression gates and retain deployment packages on the artifact volume."""
+from concurrent.futures import ThreadPoolExecutor
 import json,pathlib,os,subprocess,shutil,tempfile,uuid
 key=os.environ['LOCAL_CI_KEY'];rev=os.environ['GITHUB_SHA'];branch=os.environ['GITHUB_REF_NAME']
 def run(*a,**kw):subprocess.run(a,check=True,**kw)
@@ -46,11 +47,31 @@ try:
  run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost','-keyout',tls.name+'/key.pem','-out',tls.name+'/cert.pem',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  pathlib.Path(tls.name+'/key.pem').chmod(0o600)
  run('npm','ci')
- run('npx','tsc','--noEmit')
- run('npm','run','lint')
+ if branch=='dev':
+  with ThreadPoolExecutor(max_workers=1) as pool:
+   types = pool.submit(run, 'npx', 'tsc', '--noEmit')
+   run('npm','run','lint')
+   types.result()
+ else:
+  run('npx','tsc','--noEmit')
+  run('npm','run','lint')
  run('npm','test')
  run('python3','-m','unittest','discover','-s','deploy/k3s/tests','-v')
  run('npm','audit','--audit-level=high')
+
+ def build_release():
+  limits = ['--cpu-period=100000','--cpu-quota=300000','--memory=8g'] if branch=='dev' else []
+  for name,target in [('app','runner'),('migrate','migrate')]:
+   run('docker','build','--target',target,*limits,'--build-arg','APP_REVISION='+rev,
+       '--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),
+       '--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),
+       '-t','portfolio-'+name+':'+rev,'.')
+
+ def browser():
+  run('npx','playwright','install','chromium')
+  run('npm','run','test:e2e')
+
+ images = None
  try:
   run(*compose,'up','-d','--wait','db')
   run(*compose,'exec','-T','db','createdb','-U','xtomm','cms_test')
@@ -59,16 +80,23 @@ try:
   run('npx','prisma','migrate','deploy',env=cms_env)
   run('npm','run','test:cms',env=cms_env)
   run(*compose,'up','--build','-d','--wait')
-  run('npx','playwright','install','chromium')
-  run('npm','run','test:e2e')
+  if branch=='dev':
+   # The browser uses the test site. Join the release build before cleanup.
+   with ThreadPoolExecutor(max_workers=1) as pool:
+    images = pool.submit(build_release)
+    browser()
+  else:
+   browser()
  except Exception:
   subprocess.run([*compose,'logs','--tail=80'])
   raise
  finally:
   run(*compose,'down','--volumes')
   remove_test_images(project)
- for name,target in [('app','runner'),('migrate','migrate')]:
-  run('docker','build','--target',target,'--build-arg','APP_REVISION='+rev,'--build-arg','NEXT_PUBLIC_SITE_URL='+os.environ.get('NEXT_PUBLIC_SITE_URL','https://phao.dev'),'--build-arg','NEXT_PUBLIC_TURNSTILE_SITE_KEY='+os.environ.get('NEXT_PUBLIC_TURNSTILE_SITE_KEY',''),'-t','portfolio-'+name+':'+rev,'.')
+ if images is None:
+  build_release()
+ else:
+  images.result()
  run('python3','deploy/k3s/package-local.py','app=portfolio-app:'+rev,'migrate=portfolio-migrate:'+rev)
  if branch in ['main','dev']:run('python3','deploy/k3s/submit-local.py')
 finally:
