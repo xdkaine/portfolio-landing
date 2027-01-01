@@ -10,6 +10,15 @@ Each CI attempt gives its test stack a fresh Compose project name. Playwright da
 
 Database backups, bounded migration Jobs, retained image rollback and health/revision checks remain required. App rollback does not undo migrations. Root-owned helpers and required mounts are administrator-managed; repository pushes cannot replace them. Failed deployments require review. See [the deployment guide](README.md).
 
+## Browser provisioning
+
+Both CI paths defer the Playwright package's browser download during `npm ci`.
+The browser stage installs Chromium Headless Shell and FFmpeg into the existing
+project cache with `npx playwright install --only-shell chromium`. Both Playwright
+projects use the default headless Chromium launcher. If a project needs headed
+Chrome or a browser channel, update the install command in the same change.
+Local developer installs and snapshot tooling keep their existing defaults.
+
 ## Dev build scheduling
 
 Keep one runner per project. The dev job stays on that runner through receipt
