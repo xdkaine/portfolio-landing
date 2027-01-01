@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,28 @@ SCRIPT = Path(__file__).parents[1] / 'local-ci.py'
 
 
 class LocalCITests(unittest.TestCase):
+    def test_queued_install_keeps_lifecycle_scripts_and_defers_browser(self):
+        env = dict(GITHUB_SHA='a'*40, GITHUB_REF_NAME='dev', LOCAL_CI_KEY='portfolio',
+                   GITHUB_REF='refs/heads/dev', GITHUB_REPOSITORY='xdkaine/portfolio-landing')
+        with (patch.dict(os.environ, env, clear=True),
+              patch('sys.path', [str(SCRIPT.parent), *sys.path]),
+              patch('sys.argv', [str(SCRIPT), '--stage', 'install']),
+              patch.object(Path, 'home', return_value=Path('/home/ci')),
+              patch('os.path.lexists', return_value=False),
+              patch.object(Path, 'is_dir', return_value=True),
+              patch('shutil.disk_usage') as usage,
+              patch('subprocess.check_output', return_value=b'true'),
+              patch('subprocess.run') as command):
+            usage.return_value.free = 20 * 1024**3
+            with self.assertRaises(SystemExit) as exit_code:
+                runpy.run_path(str(SCRIPT), run_name='__main__')
+            self.assertEqual(exit_code.exception.code, 0)
+            self.assertEqual([call.args[0] for call in command.call_args_list],
+                             [('python3', 'deploy/k3s/test_dev_queue.py'), ('npm', 'ci')])
+            self.assertTrue(command.call_args.kwargs['check'])
+            self.assertEqual(command.call_args.kwargs['env']['PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD'], '1')
+            self.assertNotIn('PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD', os.environ)
+
     def exercise(self, failure=None, ownership='nested'):
         calls = []
         with tempfile.TemporaryDirectory() as directory:
@@ -25,6 +48,13 @@ class LocalCITests(unittest.TestCase):
 
             def record(args, **kwargs):
                 calls.append(list(args))
+                if args == ('npm', 'ci'):
+                    self.assertEqual(kwargs['env']['PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD'], '1')
+                    self.assertEqual(kwargs['env']['PLAYWRIGHT_BROWSERS_PATH'], os.environ['PLAYWRIGHT_BROWSERS_PATH'])
+                if args[:2] == ('npx', 'playwright'):
+                    self.assertEqual(args, ('npx', 'playwright', 'install', '--only-shell', 'chromium'))
+                    self.assertTrue(kwargs['check'])
+                    self.assertEqual(os.getenv('PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD'), original_skip)
                 if args[0] == 'openssl':
                     (root / args[args.index('-keyout') + 1]).touch()
                 if args == ('npm', 'run', 'test:e2e'):
@@ -50,6 +80,7 @@ class LocalCITests(unittest.TestCase):
                 if failure and failure in args:
                     raise subprocess.CalledProcessError(1, args)
 
+            original_skip = os.getenv('PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD')
             env = dict(GITHUB_SHA='a'*40, GITHUB_REF_NAME='dev', LOCAL_CI_KEY='portfolio')
             with (patch.dict(os.environ, env), patch('pathlib.Path', side_effect=local_path),
                   patch.object(Path, 'symlink_to'), patch('shutil.disk_usage') as usage,
@@ -98,9 +129,15 @@ class LocalCITests(unittest.TestCase):
                 self.assertIn(['npx', 'prisma', 'migrate', 'deploy'], calls)
                 self.assertIn(['npm', 'run', 'test:cms'], calls)
                 if failure != 'test:cms':
-                    self.assertLess(calls.index(['npm', 'run', 'test:cms']), calls.index(['npm', 'run', 'test:e2e']))
+                    install = ['npx', 'playwright', 'install', '--only-shell', 'chromium']
+                    self.assertEqual(calls.count(install), 1)
+                    self.assertLess(calls.index(['npm', 'run', 'test:cms']), calls.index(install))
+                    if failure == '--only-shell':
+                        self.assertNotIn(['npm', 'run', 'test:e2e'], calls)
+                    else:
+                        self.assertLess(calls.index(install), calls.index(['npm', 'run', 'test:e2e']))
                     expected_commands.append(['up', '--build', '-d', '--wait'])
-            if failure in ('up', 'test:cms', 'test:e2e'):
+            if failure in ('up', 'test:cms', '--only-shell', 'test:e2e'):
                 expected_commands.append(['logs', '--tail=80'])
             self.assertEqual(commands[:-1], expected_commands)
             self.assertEqual(commands[-1], ['down', '--volumes'])
@@ -123,6 +160,6 @@ class LocalCITests(unittest.TestCase):
         self.exercise(ownership='conflict')
 
     def test_failure_cleanup_cannot_target_another_run_or_submit(self):
-        for failure in ('lint', 'up', 'test:cms', 'test:e2e', 'down', 'build', 'portfolio-migrate:' + 'a'*40, 'deploy/k3s/package-local.py'):
+        for failure in ('lint', 'up', 'test:cms', '--only-shell', 'test:e2e', 'down', 'build', 'portfolio-migrate:' + 'a'*40, 'deploy/k3s/package-local.py'):
             with self.subTest(failure=failure):
                 self.exercise(failure)

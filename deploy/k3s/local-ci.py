@@ -46,9 +46,15 @@ assert subprocess.check_output(['docker','info','--format','{{.Host.Security.Roo
 assert shutil.disk_usage('/').free>10*1024**3,'Core disk reserve is required'
 os.environ.update({'CI':'true','DATABASE_URL':'postgresql://dummy:dummy@localhost:5432/dummy','JWT_SECRET':'ci-only-session-secret-0123456789abcdef','TURNSTILE_SITE_KEY':'ci-site-key','TURNSTILE_SECRET_KEY':'ci-secret-key','npm_config_cache':str(base/'npm-cache'),'PLAYWRIGHT_BROWSERS_PATH':str(base/'browsers'),'PLAYWRIGHT_TEST_BASE_URL':'https://127.0.0.1:18089'})
 if branch=='dev':os.environ.update({'NEXT_PUBLIC_SITE_URL':'https://portfolio-dev.devops.home.phao.dev','NEXT_PUBLIC_TURNSTILE_SITE_KEY':'1x00000000000000000000AA'})
+
+def install_dependencies():
+ # Only suppress the browser package's automatic download. Keep Prisma and
+ # other install scripts, then provision the CI browser just before use.
+ run('npm','ci',env={**os.environ,'PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD':'1'})
+
 if stage == 'install':
  run('python3','deploy/k3s/test_dev_queue.py')
- run('npm','ci')
+ install_dependencies()
  sys.exit(0)
 
 def checks():
@@ -76,7 +82,7 @@ try:
  run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost','-keyout',tls.name+'/key.pem','-out',tls.name+'/cert.pem',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  pathlib.Path(tls.name+'/key.pem').chmod(0o600)
  if stage is None:
-  run('npm','ci')
+  install_dependencies()
   checks()
 
  def build_release(name, target):
@@ -87,7 +93,7 @@ try:
       '-t','portfolio-'+name+':'+rev,'.')
 
  def browser():
-  run('npx','playwright','install','chromium')
+  run('npx','playwright','install','--only-shell','chromium')
   run('npm','run','test:e2e')
 
  app_image = None
